@@ -1,0 +1,12 @@
+services:
+  stats:
+    build: .
+    container_name: michal-marek-stats
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    ports:
+      - "8000:8000"

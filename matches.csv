@@ -1,0 +1,2 @@
+match_id,date,michal_team,marek_team,michal_goals,marek_goals,winner,end_type,michal_shots,marek_shots,michal_hits,marek_hits,michal_toa,marek_toa,michal_passing_pct,marek_passing_pct,michal_faceoffs_won,marek_faceoffs_won,michal_pim,marek_pim,michal_pp,marek_pp,michal_pp_minutes,marek_pp_minutes,michal_shg,marek_shg
+1,2026-11-17,WSH,PIT,3,2,Michal,regulation,20,7,14,10,10:28,11:01,83.8,63.6,8,9,02:00,02:00,1/1,0/1,00:52,01:51,0,0

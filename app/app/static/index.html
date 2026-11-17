@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1a24">
+<title>Michal vs Marek</title>
+<link rel="manifest" href="/static/manifest.json">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand"><span class="m">Michal</span> vs <span class="k">Marek</span></div>
+    <nav class="tabs" role="tablist" aria-label="Sport">
+      <button class="tab" role="tab" id="tab-nhl" data-view="nhl" type="button">NHL</button>
+      <button class="tab" role="tab" id="tab-pingpong" data-view="pingpong" type="button">Ping-pong</button>
+    </nav>
+    <button class="add" id="add" type="button">+ Add NHL game</button>
+  </header>
+
+  <section class="board" aria-label="Series score">
+    <div class="side"><div class="name m">Michal</div><div class="pct" id="pct-m">–</div><div class="label" id="board-label-m">wins</div></div>
+    <div><div class="score" id="series">– : –</div><div class="label" id="series-sub" hidden></div></div>
+    <div class="side"><div class="name k">Marek</div><div class="pct" id="pct-k">–</div><div class="label" id="board-label-k">wins</div></div>
+    <div class="split" aria-hidden="true"><span class="m" id="split-m"></span><span class="k" id="split-k"></span></div>
+  </section>
+
+  <div class="board-more-wrap">
+    <button class="expand" id="board-expand" type="button" aria-expanded="false" aria-controls="board-more">Season stats <span aria-hidden="true">▾</span></button>
+    <div id="board-more" hidden>
+      <div class="sheet" id="nhl-totals-wrap" hidden><table id="nhl-totals"></table></div>
+      <div class="sheet" id="pp-totals-wrap" hidden><table id="pp-totals"></table></div>
+    </div>
+  </div>
+
+  <nav class="subnav" id="subnav" aria-label="Section"></nav>
+
+  <div class="view" id="view-nhl">
+    <div class="cols">
+      <div class="col-main">
+        <div class="stack" id="nhl-insights" hidden></div>
+        <section id="nhl-charts" data-sec="overview" hidden>
+          <div class="sec-head">
+            <h2>Trends</h2>
+            <div class="seg" role="group" aria-label="Range" data-view="nhl">
+              <button type="button" data-range="10" aria-pressed="true">Last 10</button>
+              <button type="button" data-range="all" aria-pressed="false">All</button>
+            </div>
+          </div>
+          <p class="tile-sub" id="nhl-range-note"></p>
+          <div class="charts">
+            <figure class="chart" id="nhl-goals-chart">
+              <h3>Goals per game</h3>
+              <div class="legend"><span style="--c: var(--michal)">Michal</span><span style="--c: var(--marek)">Marek</span></div>
+              <div class="plot"></div>
+            </figure>
+            <figure class="chart" id="nhl-lead-chart">
+              <h3>Series lead</h3>
+              <p class="sub">Wins ahead after each game, counted from the very first game. Above the line Michal leads, below it Marek.</p>
+              <div class="plot"></div>
+            </figure>
+          </div>
+        </section>
+      </div>
+      <aside class="col-side" data-sec="games">
+        <section class="list">
+          <h2>Games</h2>
+          <div id="nhl-state" class="state">Loading games…</div>
+          <div id="nhl-list" class="list"></div>
+          <button id="nhl-more" class="more" type="button" hidden></button>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <div class="view" id="view-pingpong" hidden>
+    <div class="cols">
+      <div class="col-main">
+        <div class="stack" id="pp-insights" hidden></div>
+        <section id="pp-charts" data-sec="overview" hidden>
+          <div class="sec-head">
+            <h2>Trends</h2>
+            <div class="seg" role="group" aria-label="Range" data-view="pingpong">
+              <button type="button" data-range="10" aria-pressed="true">Last 10</button>
+              <button type="button" data-range="all" aria-pressed="false">All</button>
+            </div>
+          </div>
+          <p class="tile-sub" id="pp-range-note"></p>
+          <div class="charts">
+            <figure class="chart" id="pp-points-chart">
+              <h3>Points per match</h3>
+              <p class="sub">All points from every set of the match added up.</p>
+              <div class="legend"><span style="--c: var(--michal)">Michal</span><span style="--c: var(--marek)">Marek</span></div>
+              <div class="plot"></div>
+            </figure>
+            <figure class="chart" id="pp-lead-chart">
+              <h3>Series lead</h3>
+              <p class="sub">Matches ahead after each finished match, counted from the very first match. Above the line Michal leads, below it Marek.</p>
+              <div class="plot"></div>
+            </figure>
+          </div>
+        </section>
+      </div>
+      <aside class="col-side" data-sec="games">
+        <section class="list">
+          <h2>Matches</h2>
+          <div id="pp-state" class="state">Loading matches…</div>
+          <div id="pp-list" class="list"></div>
+          <button id="pp-more" class="more" type="button" hidden></button>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <details class="history" id="history">
+    <summary>Recent changes</summary>
+    <ol id="history-list"></ol>
+  </details>
+
+  <footer id="footer"></footer>
+</div>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="editor-form" novalidate>
+    <header class="dlg-head">
+      <h2 id="editor-title">Add game</h2>
+      <button type="button" class="icon-btn" id="editor-close" aria-label="Close">×</button>
+    </header>
+    <div class="dlg-body">
+      <div class="photo-row">
+        <label class="btn" for="photo-input">Take or choose photo</label>
+        <input type="file" id="photo-input" accept="image/*" hidden>
+        <span id="photo-status" class="muted"></span>
+      </div>
+      <div id="read-error" class="alert" hidden></div>
+      <div id="fields"></div>
+      <div id="form-errors" class="alert" hidden></div>
+    </div>
+    <footer class="dlg-foot">
+      <button type="button" class="btn ghost" id="editor-cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="editor-save">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

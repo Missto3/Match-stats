@@ -1,0 +1,205 @@
+import copy
+import json
+import os
+import time
+from pathlib import Path
+
+import httpx
+
+from app import gemini, photos, validate
+from app.db import DB
+from app.importer import import_nhl, import_pingpong
+from conftest import NHL_GAME
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+# ---------- validation ----------
+def test_nhl_valid_game_passes():
+    assert validate.nhl(NHL_GAME) == []
+
+
+def test_nhl_reports_missing_and_bad_values():
+    g = copy.deepcopy(NHL_GAME)
+    g["michal"]["shots"] = None
+    g["marek"]["toa"] = "11.01"
+    g["marek"]["pp"] = "one"
+    errors = validate.nhl(g)
+    assert "Michal: shots is missing." in errors
+    assert "Marek: toa must look like 02:00." in errors
+    assert "Marek: pp must look like 1/2." in errors
+
+
+def test_nhl_tie_rejected():
+    g = copy.deepcopy(NHL_GAME)
+    g["marek"]["goals"] = 3
+    assert any("tied" in e for e in validate.nhl(g))
+
+
+def test_set_scores():
+    assert validate.set_ok(11, 8) and validate.set_ok(10, 12) and validate.set_ok(13, 11)
+    assert not validate.set_ok(11, 10)  # must win by 2
+    assert not validate.set_ok(9, 7)    # nobody reached 11
+    assert not validate.set_ok(14, 10)  # past 11 the margin is exactly 2
+
+
+def test_pingpong_match_rules():
+    ok = {"played_on": "2026-11-17", "first_serve": "marek", "sets": [[11, 8], [11, 9], [7, 11], [10, 12], [4, 11]]}
+    assert validate.pingpong(ok) == []
+    too_many = dict(ok, sets=[[5, 11], [7, 11], [9, 11], [11, 3]])
+    assert any("already over" in e for e in validate.pingpong(too_many))
+    assert validate.pingpong(dict(ok, sets=[])) == ["Add at least one set."]
+    assert any("not a finished set" in e for e in validate.pingpong(dict(ok, sets=[[11, 10]])))
+
+
+# ---------- API: create, edit, delete, history ----------
+def test_nhl_crud_and_history(client):
+    r = client.post("/api/nhl", json=NHL_GAME)
+    assert r.status_code == 201
+    game = r.json()
+    assert game["created_by"] == "tester@example.com"
+    assert game["michal"]["goals"] == 3
+
+    changed = copy.deepcopy(NHL_GAME)
+    changed["michal"]["shots"] = 21
+    r = client.put(f"/api/nhl/{game['id']}", json=changed, headers={"cf-access-authenticated-user-email": "marek@example.com"})
+    assert r.status_code == 200 and r.json()["michal"]["shots"] == 21
+
+    assert client.delete(f"/api/nhl/{game['id']}").status_code == 200
+    assert client.get("/api/nhl").json() == []
+
+    hist = client.get("/api/history").json()
+    assert [h["action"] for h in hist] == ["delete", "update", "create"]
+    assert hist[1]["user"] == "marek@example.com"
+    assert hist[1]["before"]["michal"]["shots"] == 20 and hist[1]["after"]["michal"]["shots"] == 21
+
+
+def test_invalid_game_is_refused_with_reasons(client):
+    bad = copy.deepcopy(NHL_GAME)
+    bad["michal"]["goals"] = None
+    r = client.post("/api/nhl", json=bad)
+    assert r.status_code == 422
+    assert "Michal: goals is missing." in r.json()["detail"]["errors"]
+    assert client.get("/api/nhl").json() == []
+
+
+def test_pingpong_crud(client):
+    m = {"played_on": "2026-11-17", "first_serve": "marek", "sets": [[5, 11], [7, 11], [9, 11]], "photo": None}
+    created = client.post("/api/pingpong", json=m).json()
+    assert created["sets"] == [[5, 11], [7, 11], [9, 11]]
+    m2 = dict(m, sets=[[5, 11], [7, 11], [11, 9], [9, 11]])
+    assert client.put(f"/api/pingpong/{created['id']}", json=m2).json()["sets"][2] == [11, 9]
+    assert client.put("/api/pingpong/999", json=m2).status_code == 404
+
+
+def test_unknown_sport_404(client):
+    assert client.get("/api/golf").status_code == 404
+
+
+# ---------- photos ----------
+def test_photo_upload_without_key_keeps_photo(client, settings):
+    r = client.post("/api/nhl/read", files={"photo": ("a.jpg", b"\xff\xd8fake", "image/jpeg")})
+    body = r.json()
+    assert r.status_code == 200 and body["reading"] is None and "GEMINI_API_KEY" in body["error"]
+    assert (settings.photo_dir / body["photo"]).is_file()
+    assert client.get(f"/photos/{body['photo']}").status_code == 200
+
+
+def test_photo_rejects_other_files(client):
+    r = client.post("/api/nhl/read", files={"photo": ("a.txt", b"hello", "text/plain")})
+    assert r.status_code == 415
+
+
+def test_photo_path_traversal_blocked(client):
+    assert client.get("/photos/..%2Fstats.db").status_code == 404
+    assert client.get("/photos/stats.db").status_code == 404
+
+
+def test_cleanup_deletes_only_old_photos(client, settings):
+    folder = settings.photo_dir
+    old = photos.save(folder, b"old", "image/jpeg")
+    new = photos.save(folder, b"new", "image/jpeg")
+    past = time.time() - 91 * 86400
+    os.utime(folder / old, (past, past))
+    game = dict(copy.deepcopy(NHL_GAME), photo=old)
+    gid = client.post("/api/nhl", json=game).json()["id"]
+    client.app.state.run_cleanup()
+    assert not (folder / old).exists() and (folder / new).exists()
+    assert client.get("/api/nhl").json()[0]["photo"] is None
+    assert gid
+
+
+# ---------- Gemini parsing (no network) ----------
+def fake_gemini(payload: dict, status: int = 200):
+    def handler(request: httpx.Request):
+        assert request.headers["x-goog-api-key"] == "k"
+        body = json.loads(request.content)
+        assert body["generationConfig"]["responseMimeType"] == "application/json"
+        if status != 200:
+            return httpx.Response(status, json={})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]})
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_pingpong_reading_maps_names_and_star():
+    raw = {"is_score_sheet": True, "left_name": "MAREK", "right_name": "MIŠO", "star_side": "left",
+           "sets": [{"left": 11, "right": 5}, {"left": 11, "right": 7}, {"left": 11, "right": None}]}
+    out = gemini.read_pingpong("k", "m", b"img", "image/jpeg", fake_gemini(raw))
+    assert out["sets"] == [[5, 11], [7, 11], [None, 11]]  # Michal first; unreadable stays empty
+    assert out["first_serve"] == "marek"
+    assert out["names_matched"]
+
+
+def test_name_matching():
+    assert gemini.who("Mišo") == "michal" and gemini.who("Michal") == "michal"
+    assert gemini.who("Marek") == "marek" and gemini.who("Peter") is None
+
+
+def test_gemini_errors_become_plain_messages():
+    for status, words in ((429, "free limit"), (403, "API key"), (404, "no model")):
+        try:
+            gemini.read_nhl("k", "m", b"img", "image/jpeg", fake_gemini({}, status))
+        except gemini.ReadError as e:
+            assert words in str(e)
+        else:
+            raise AssertionError("expected ReadError")
+
+
+def test_not_a_stats_screen():
+    try:
+        gemini.read_nhl("k", "m", b"img", "image/jpeg", fake_gemini({"is_stats_screen": False, "end_type": "unknown", "left": {}, "right": {}}))
+    except gemini.ReadError as e:
+        assert "doesn't look like" in str(e)
+    else:
+        raise AssertionError("expected ReadError")
+
+
+# ---------- CSV import ----------
+def test_import_existing_csv(tmp_path):
+    db = DB(tmp_path / "s.db")
+    assert import_nhl(db, ROOT / "matches.csv") == 1
+    assert import_pingpong(db, ROOT / "pingpong.csv") == 2
+    nhl = db.list("nhl")[0]
+    assert nhl["michal"]["team"] == "WSH" and nhl["michal"]["passing"] == 83.8 and nhl["marek"]["pp"] == "0/1"
+    for game in db.list("nhl"):
+        assert validate.nhl(game) == []
+    m1, m2 = db.list("pingpong")
+    assert m1["sets"] == [[11, 8], [11, 9], [7, 11], [10, 12], [4, 11]] and m1["first_serve"] == "marek"
+    assert m2["sets"] == [[5, 11], [7, 11], [9, 11]] and m2["first_serve"] == "marek"
+    for match in (m1, m2):
+        assert validate.pingpong(match) == []
+
+
+def test_busy_model_falls_back_to_next():
+    calls = []
+
+    def handler(request: httpx.Request):
+        model = request.url.path.split("/")[-1].split(":")[0]
+        calls.append(model)
+        if model == "busy":
+            return httpx.Response(503, json={})
+        raw = {"is_score_sheet": True, "left_name": "Michal", "right_name": "Marek", "star_side": "none", "sets": [{"left": 11, "right": 3}]}
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(raw)}]}}]})
+
+    out = gemini.read_pingpong("k", "busy, ok", b"img", "image/jpeg", httpx.Client(transport=httpx.MockTransport(handler)))
+    assert calls == ["busy", "ok"] and out["sets"] == [[11, 3]] and out["first_serve"] is None

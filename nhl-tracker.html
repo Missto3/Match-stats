@@ -1,0 +1,510 @@
+<title>Michal vs Marek</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Layout: sport tabs, scoreboard with the series score of the open sport, totals, trend charts, then one sheet per game, newest first */
+:root {
+  --bg: #eef3f7;
+  --surface: #ffffff;
+  --fg: #14202b;
+  --muted: #5b6b7a;
+  --line: #d5dee6;
+  --michal: #c8102e;
+  --marek: #1f5fa8;
+  --board: #0f1a24;
+  --board-fg: #f3f6f9;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --body: "Barlow", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d151c; --surface: #15212b; --fg: #e6edf3; --muted: #93a4b3; --line: #253542;
+    --michal: #ef4b60; --marek: #4a90ec; --board: #070c11; --board-fg: #f3f6f9; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d151c; --surface: #15212b; --fg: #e6edf3; --muted: #93a4b3; --line: #253542;
+  --michal: #ef4b60; --marek: #4a90ec; --board: #070c11; --board-fg: #f3f6f9; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; }
+.wrap { max-width: 760px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; display: grid; gap: 24px; }
+.view { display: grid; gap: 24px; }
+.tabs { display: flex; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 99px; padding: 4px; justify-self: center; }
+.tab { font: 700 1rem var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: transparent; border: 0; border-radius: 99px; padding: 7px 20px; cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--board); color: var(--board-fg); }
+.tab:focus-visible { outline: 2px solid var(--marek); outline-offset: 2px; }
+.board { background: var(--board); color: var(--board-fg); border-radius: 10px; padding: 20px 16px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; text-align: center; }
+.board .name { font-family: var(--display); font-weight: 700; font-size: 1.6rem; letter-spacing: .04em; text-transform: uppercase; }
+.board .name.m { color: var(--michal); }
+.board .name.k { color: var(--marek); }
+.board .score { font-family: var(--display); font-weight: 800; font-size: 3.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.board .label { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; opacity: .7; margin-top: 4px; }
+.board .pct { font-family: var(--display); font-weight: 700; font-size: 1.3rem; font-variant-numeric: tabular-nums; margin-top: 2px; }
+h2 { font-family: var(--display); font-weight: 700; font-size: 1.15rem; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; color: var(--muted); }
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.sheet-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.sheet-head .res { font-family: var(--display); font-weight: 700; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.sheet-head .meta { color: var(--muted); font-size: .85rem; }
+.chip { display: inline-block; font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px; color: #fff; }
+.chip.m { background: var(--michal); } .chip.k { background: var(--marek); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 16px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--display); font-weight: 700; font-size: .95rem; letter-spacing: .05em; text-transform: uppercase; }
+td.l, th.l { text-align: left; width: 30%; }
+td.r, th.r { text-align: right; width: 30%; }
+td.c { text-align: center; color: var(--muted); font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; }
+th.l { color: var(--michal); } th.r { color: var(--marek); }
+td.lead { font-weight: 600; }
+td.l.lead { color: var(--michal); } td.r.lead { color: var(--marek); }
+.state { background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; padding: 20px 16px; color: var(--muted); text-align: center; }
+.list { display: grid; gap: 16px; }
+footer { color: var(--muted); font-size: .8rem; text-align: center; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.chart { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 8px; min-width: 0; position: relative; margin: 0; }
+.chart h3 { margin: 0; font-size: .95rem; font-weight: 600; }
+.chart .sub { color: var(--muted); font-size: .8rem; margin: 2px 0 6px; }
+.legend { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); margin-bottom: 4px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart svg text { fill: var(--muted); font-family: var(--body); font-size: 11px; font-variant-numeric: tabular-nums; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.axis0 { stroke: var(--muted); stroke-width: 1; }
+.hit { fill: transparent; cursor: pointer; }
+.hit:hover, .hit.on { fill: var(--line); fill-opacity: .45; }
+.tip { position: absolute; pointer-events: none; background: var(--board); color: var(--board-fg); font-size: .8rem; padding: 6px 9px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, -100%); z-index: 2; }
+.tip b { font-weight: 600; }
+.more { justify-self: center; font: 600 .9rem var(--body); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 99px; padding: 8px 18px; cursor: pointer; }
+.more:hover { border-color: var(--muted); }
+.more:focus-visible, .hit:focus-visible { outline: 2px solid var(--marek); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+  <nav class="tabs" role="tablist" aria-label="Sport">
+    <button class="tab" role="tab" id="tab-nhl" data-view="nhl" type="button">NHL</button>
+    <button class="tab" role="tab" id="tab-pingpong" data-view="pingpong" type="button">Ping-pong</button>
+  </nav>
+
+  <section class="board" aria-label="Series score">
+    <div><div class="name m">Michal</div><div class="pct" id="pct-m"></div><div class="label" id="board-label-m">wins</div></div>
+    <div><div class="score" id="series">– : –</div><div class="label" id="series-sub" hidden></div></div>
+    <div><div class="name k">Marek</div><div class="pct" id="pct-k"></div><div class="label" id="board-label-k">wins</div></div>
+  </section>
+
+  <div class="view" id="view-nhl">
+    <section id="nhl-totals-wrap" hidden>
+      <h2>Season totals</h2>
+      <div class="sheet"><table id="nhl-totals"></table></div>
+    </section>
+    <section id="nhl-charts" hidden>
+      <h2>Trends</h2>
+      <div class="charts">
+        <figure class="chart" id="nhl-goals-chart">
+          <h3>Goals per game</h3>
+          <div class="legend"><span style="--c: var(--michal)">Michal</span><span style="--c: var(--marek)">Marek</span></div>
+          <div class="plot"></div>
+        </figure>
+        <figure class="chart" id="nhl-lead-chart">
+          <h3>Series lead</h3>
+          <p class="sub">Wins ahead after each game. Above the line Michal leads, below it Marek.</p>
+          <div class="plot"></div>
+        </figure>
+      </div>
+    </section>
+    <section class="list">
+      <h2 style="margin:0">Games</h2>
+      <div id="nhl-state" class="state">Loading games…</div>
+      <div id="nhl-list" class="list"></div>
+      <button id="nhl-more" class="more" type="button" hidden></button>
+    </section>
+  </div>
+
+  <div class="view" id="view-pingpong" hidden>
+    <section id="pp-totals-wrap" hidden>
+      <h2>Totals</h2>
+      <div class="sheet"><table id="pp-totals"></table></div>
+    </section>
+    <section id="pp-charts" hidden>
+      <h2>Trends</h2>
+      <div class="charts">
+        <figure class="chart" id="pp-points-chart">
+          <h3>Points per set</h3>
+          <div class="legend"><span style="--c: var(--michal)">Michal</span><span style="--c: var(--marek)">Marek</span></div>
+          <div class="plot"></div>
+        </figure>
+        <figure class="chart" id="pp-lead-chart">
+          <h3>Series lead</h3>
+          <p class="sub">Matches ahead after each finished match. Above the line Michal leads, below it Marek.</p>
+          <div class="plot"></div>
+        </figure>
+      </div>
+    </section>
+    <section class="list">
+      <h2 style="margin:0">Matches</h2>
+      <div id="pp-state" class="state">Loading matches…</div>
+      <div id="pp-list" class="list"></div>
+      <button id="pp-more" class="more" type="button" hidden></button>
+    </section>
+  </div>
+
+  <footer id="footer">EA NHL versus · added by Claude from the end-of-game stats screen</footer>
+</div>
+
+<script>
+// ---------- helpers ----------
+const STATS = [
+  ["shots", "Total shots", "num"],
+  ["hits", "Hits", "num"],
+  ["toa", "Time on attack", "time"],
+  ["passing", "Passing", "pct"],
+  ["faceoffs", "Faceoffs won", "num"],
+  ["pim", "Penalty minutes", "time-low"],
+  ["pp", "Powerplays", "pp"],
+  ["ppMin", "Powerplay minutes", "time"],
+  ["shg", "Shorthanded goals", "num"],
+];
+const secs = t => { const [m, s] = String(t).split(":").map(Number); return m * 60 + s; };
+const fmtTime = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const ppGoals = v => Number(String(v).split("/")[0]);
+function val(kind, v) {
+  if (kind.startsWith("time")) return secs(v);
+  if (kind === "pp") return ppGoals(v);
+  return Number(v);
+}
+function show(kind, v) { return kind === "pct" ? `${v}%` : String(v); }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function row(label, a, b, lead) {
+  const tr = el("tr");
+  tr.append(el("td", "l" + (lead === "a" ? " lead" : ""), a), el("td", "c", label), el("td", "r" + (lead === "b" ? " lead" : ""), b));
+  return tr;
+}
+function leader(kind, a, b) {
+  const x = val(kind, a), y = val(kind, b);
+  if (x === y || Number.isNaN(x) || Number.isNaN(y)) return null;
+  const lowWins = kind === "time-low";
+  return (x > y) !== lowWins ? "a" : "b";
+}
+function head(table) {
+  const tr = el("tr");
+  tr.append(el("th", "l", "Michal"), el("th", "", ""), el("th", "r", "Marek"));
+  const thead = el("thead"); thead.append(tr); table.append(thead);
+}
+const fmtNum = (v, kind) => kind === "pct" ? v.toFixed(1) + "%" : kind === "time" ? fmtTime(v) : (Number.isInteger(v) ? String(v) : v.toFixed(1));
+function totalsRow(tb, label, a, b, kind, lowWins) {
+  tb.append(row(label, fmtNum(a, kind), fmtNum(b, kind), a === b ? null : ((a > b) !== !!lowWins ? "a" : "b")));
+}
+function headBlock(result, metaText, michalWon) {
+  const h = el("div", "sheet-head");
+  const left = el("div"); left.append(el("span", "res", result));
+  const right = el("div", "meta");
+  right.append(el("span", "", metaText + " "), el("span", "chip " + (michalWon ? "m" : "k"), (michalWon ? "Michal" : "Marek") + " won"));
+  h.append(left, right);
+  return h;
+}
+function card(headEl, tbody) {
+  const c = el("article", "sheet");
+  const t = el("table"); head(t); t.append(tbody);
+  const scroll = el("div"); scroll.style.overflowX = "auto"; scroll.append(t);
+  c.append(headEl, scroll);
+  return c;
+}
+
+// ---------- NHL ----------
+const nhlWon = g => g.michal.goals > g.marek.goals;
+const nhlLabel = g => `<b>#${g.n}</b> · ${g.michal.team} ${g.michal.goals}:${g.marek.goals} ${g.marek.team} · ${nhlWon(g) ? "Michal" : "Marek"} won`;
+function nhlCard(g) {
+  const mi = g.michal, ma = g.marek;
+  const end = g.end && g.end !== "regulation" ? ` · ${g.end === "overtime" ? "OT" : "SO"}` : "";
+  const tb = el("tbody");
+  tb.append(row("Team", mi.team, ma.team, null));
+  tb.append(row("Goals", String(mi.goals), String(ma.goals), leader("num", mi.goals, ma.goals)));
+  for (const [k, label, kind] of STATS) tb.append(row(label, show(kind, mi[k]), show(kind, ma[k]), leader(kind, mi[k], ma[k])));
+  return card(headBlock(`${mi.team} ${mi.goals} : ${ma.goals} ${ma.team}`, `#${g.n} · ${g.date}${end}`, nhlWon(g)), tb);
+}
+function nhlTotals(games) {
+  const t = document.getElementById("nhl-totals");
+  t.replaceChildren(); head(t);
+  const n = games.length;
+  const sum = (who, k, f = Number) => games.reduce((s, g) => s + f(g[who][k]), 0);
+  const tb = el("tbody");
+  totalsRow(tb, "Goals", sum("michal", "goals"), sum("marek", "goals"));
+  totalsRow(tb, "Shots", sum("michal", "shots"), sum("marek", "shots"));
+  totalsRow(tb, "Shots per game", sum("michal", "shots") / n, sum("marek", "shots") / n);
+  totalsRow(tb, "Hits", sum("michal", "hits"), sum("marek", "hits"));
+  totalsRow(tb, "Avg passing", sum("michal", "passing") / n, sum("marek", "passing") / n, "pct");
+  totalsRow(tb, "Avg time on attack", sum("michal", "toa", secs) / n, sum("marek", "toa", secs) / n, "time");
+  totalsRow(tb, "Faceoffs won", sum("michal", "faceoffs"), sum("marek", "faceoffs"));
+  totalsRow(tb, "Powerplay goals", sum("michal", "pp", ppGoals), sum("marek", "pp", ppGoals));
+  t.append(tb);
+}
+
+// ---------- Ping-pong ----------
+// One document per set to 11: {n, date, m, k, firstServe: "michal"|"marek"}; m = Michal's points, k = Marek's.
+// Sets in order of n form matches: the first player to win 3 sets wins the match, the next set starts a new match.
+const MATCH_TARGET = 3;
+const ppWon = g => g.m > g.k;
+const ppPoints = g => [g.m, g.k];
+const serveName = g => g.firstServe === "michal" ? "Michal" : g.firstServe === "marek" ? "Marek" : null;
+const ppLabel = g => `<b>Set #${g.n}</b> · ${g.date} · ${g.m}:${g.k} · ${ppWon(g) ? "Michal" : "Marek"} won`;
+function ppMatches(games) {
+  const out = []; let cur = null;
+  for (const g of [...games].sort((a, b) => a.n - b.n)) {
+    if (!cur) { cur = { n: out.length + 1, date: g.date, sets: [], m: 0, k: 0, winner: null }; out.push(cur); }
+    cur.sets.push(g); ppWon(g) ? cur.m++ : cur.k++;
+    if (cur.m >= MATCH_TARGET || cur.k >= MATCH_TARGET) { cur.winner = cur.m > cur.k ? "m" : "k"; cur = null; }
+  }
+  return out;
+}
+const matchWon = mt => mt.winner === "m";
+const matchLabel = mt => `<b>Match #${mt.n}</b> · ${mt.date} · sets ${mt.m}:${mt.k} · ${mt.winner === "m" ? "Michal" : "Marek"} won`;
+function ppMatchCard(mt) {
+  const h = el("div", "sheet-head");
+  const left = el("div"); left.append(el("span", "res", `Sets ${mt.m} : ${mt.k}`));
+  const right = el("div", "meta"); right.append(el("span", "", `Match #${mt.n} · ${mt.date} `));
+  if (mt.winner) right.append(el("span", "chip " + mt.winner, (mt.winner === "m" ? "Michal" : "Marek") + " won"));
+  else right.append(el("span", "", `· first to ${MATCH_TARGET} sets, in progress`));
+  h.append(left, right);
+  const tb = el("tbody");
+  mt.sets.forEach((g, i) => {
+    const srv = serveName(g);
+    tb.append(row(`Set ${i + 1}${srv ? ` · ${srv} served` : ""}`, String(g.m), String(g.k), g.m === g.k ? null : (g.m > g.k ? "a" : "b")));
+  });
+  const pa = mt.sets.reduce((s, g) => s + g.m, 0), pb = mt.sets.reduce((s, g) => s + g.k, 0);
+  tb.append(row("Points", String(pa), String(pb), pa === pb ? null : (pa > pb ? "a" : "b")));
+  const c = el("article", "sheet");
+  const t = el("table"); head(t); t.append(tb);
+  const scroll = el("div"); scroll.style.overflowX = "auto"; scroll.append(t);
+  c.append(h, scroll);
+  return c;
+}
+function ppBoard(games) {
+  const done = ppMatches(games).filter(mt => mt.winner);
+  const m = done.filter(matchWon).length;
+  const sm = games.filter(ppWon).length;
+  return { a: m, b: done.length - m, score: `${m} : ${done.length - m}`, sub: `sets ${sm} : ${games.length - sm}` };
+}
+function ppTotals(games) {
+  const t = document.getElementById("pp-totals");
+  t.replaceChildren(); head(t);
+  const tb = el("tbody");
+  const done = ppMatches(games).filter(mt => mt.winner);
+  totalsRow(tb, "Matches won", done.filter(matchWon).length, done.filter(mt => !matchWon(mt)).length);
+  const mWins = games.filter(ppWon).length;
+  totalsRow(tb, "Sets won", mWins, games.length - mWins);
+  totalsRow(tb, "Points won", games.reduce((s, g) => s + g.m, 0), games.reduce((s, g) => s + g.k, 0));
+  const close = games.filter(g => Math.abs(g.m - g.k) === 2);
+  totalsRow(tb, "Close sets won (by 2)", close.filter(ppWon).length, close.filter(g => !ppWon(g)).length);
+  const served = who => games.filter(g => g.firstServe === who);
+  const ms = served("michal"), ks = served("marek");
+  tb.append(row("Sets won when serving first", `${ms.filter(ppWon).length} of ${ms.length}`, `${ks.filter(g => !ppWon(g)).length} of ${ks.length}`, null));
+  t.append(tb);
+}
+
+// ---------- charts ----------
+const SVGNS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, text) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; }
+// Bar with 4px rounded top, square at the baseline
+function bar(x, yTop, w, yBase, fill) {
+  const h = yBase - yTop; if (h <= 0) return null;
+  const r = Math.min(4, w / 2, h);
+  const d = `M${x},${yBase}V${yTop + r}Q${x},${yTop} ${x + r},${yTop}H${x + w - r}Q${x + w},${yTop} ${x + w},${yTop + r}V${yBase}Z`;
+  return s("path", { d, fill });
+}
+function attachTip(fig, svg, hits, games, W, label) {
+  let tip = fig.querySelector(".tip");
+  if (!tip) { tip = el("div", "tip"); tip.hidden = true; fig.append(tip); }
+  const showTip = (i) => {
+    hits.forEach((h, j) => h.classList.toggle("on", j === i));
+    tip.innerHTML = label(games[i]);
+    const box = svg.getBoundingClientRect(), fbox = fig.getBoundingClientRect();
+    const hx = Number(hits[i].getAttribute("x")) + Number(hits[i].getAttribute("width")) / 2;
+    let left = box.left - fbox.left + hx * box.width / W;
+    tip.hidden = false;
+    const half = tip.offsetWidth / 2;
+    left = Math.max(half + 4, Math.min(fig.clientWidth - half - 4, left));
+    tip.style.left = left + "px";
+    tip.style.top = (box.top - fbox.top + 4) + "px";
+  };
+  const hide = () => { tip.hidden = true; hits.forEach(h => h.classList.remove("on")); };
+  hits.forEach((h, i) => {
+    h.setAttribute("tabindex", "0");
+    h.addEventListener("pointerenter", () => showTip(i));
+    h.addEventListener("pointerdown", () => showTip(i));
+    h.addEventListener("focus", () => showTip(i));
+    h.addEventListener("blur", hide);
+  });
+  svg.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hide(); });
+}
+function xLabels(svg, games, band, x0, y) {
+  const step = Math.ceil(games.length / 12);
+  games.forEach((g, i) => { if (i % step === 0 || i === games.length - 1) svg.append(s("text", { x: x0 + band * (i + .5), y, "text-anchor": "middle" }, `#${g.n}`)); });
+}
+// Paired bars per game: values(g) -> [michal, marek]
+function pairChart(figId, games, values, label, aria) {
+  const fig = document.getElementById(figId), plot = fig.querySelector(".plot");
+  const W = 360, H = 190, L = 28, R = 6, T = 26, B = 22;
+  const vals = games.map(values);
+  const rawMax = Math.max(4, ...vals.flat());
+  const tickStep = rawMax <= 6 ? 1 : rawMax <= 12 ? 2 : rawMax <= 30 ? 5 : 10;
+  const max = Math.ceil(rawMax / tickStep) * tickStep;
+  const y = v => T + (H - T - B) * (1 - v / max);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": aria });
+  for (let v = 0; v <= max; v += tickStep) {
+    svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v === 0 ? "axis0" : "grid" }));
+    svg.append(s("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v));
+  }
+  const band = (W - L - R) / games.length;
+  const bw = Math.min(22, (band - 8) / 2);
+  const hits = [];
+  games.forEach((g, i) => {
+    const cx = L + band * (i + .5);
+    const hit = s("rect", { x: L + band * i, y: T - 20, width: band, height: H - T - B + 20, class: "hit" });
+    svg.append(hit); hits.push(hit);
+    const a = bar(cx - bw - 1, y(vals[i][0]), bw, y(0), "var(--michal)");
+    const b = bar(cx + 1, y(vals[i][1]), bw, y(0), "var(--marek)");
+    if (a) { a.setAttribute("pointer-events", "none"); svg.append(a); }
+    if (b) { b.setAttribute("pointer-events", "none"); svg.append(b); }
+  });
+  xLabels(svg, games, band, L, H - 6);
+  plot.replaceChildren(svg);
+  attachTip(fig, svg, hits, games, W, label);
+}
+function leadChart(figId, games, won, label) {
+  const fig = document.getElementById(figId), plot = fig.querySelector(".plot");
+  const W = 360, H = 190, L = 28, R = 10, T = 26, B = 22;
+  let d = 0; const diffs = games.map(g => (d += won(g) ? 1 : -1));
+  const span = Math.max(2, ...diffs.map(Math.abs));
+  const y = v => T + (H - T - B) * (span - v) / (2 * span);
+  const band = (W - L - R) / games.length;
+  const xc = i => L + band * (i + .5);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Series lead after each game" });
+  const tickStep = span <= 4 ? 1 : Math.ceil(span / 4);
+  for (let v = -span; v <= span; v += tickStep) {
+    svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v === 0 ? "axis0" : "grid" }));
+    svg.append(s("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v > 0 ? `+${v}` : v));
+  }
+  const hits = games.map((g, i) => { const r = s("rect", { x: L + band * i, y: T - 20, width: band, height: H - T - B + 20, class: "hit" }); svg.append(r); return r; });
+  let path = `M${L},${y(0)}`;
+  diffs.forEach((v, i) => { path += `H${xc(i)}V${y(v)}`; });
+  path += `H${W - R}`;
+  svg.append(s("path", { d: path, fill: "none", stroke: "var(--fg)", "stroke-width": 2, "stroke-linejoin": "round", "pointer-events": "none" }));
+  diffs.forEach((v, i) => {
+    svg.append(s("circle", { cx: xc(i), cy: y(v), r: 4.5, fill: won(games[i]) ? "var(--michal)" : "var(--marek)", stroke: "var(--surface)", "stroke-width": 2, "pointer-events": "none" }));
+  });
+  const last = diffs[diffs.length - 1];
+  svg.append(s("text", { x: W - R, y: 12, "text-anchor": "end", style: "fill: var(--fg); font-weight: 600" }, last === 0 ? "Level" : `${last > 0 ? "Michal" : "Marek"} +${Math.abs(last)}`));
+  xLabels(svg, games, band, L, H - 6);
+  plot.replaceChildren(svg);
+  attachTip(fig, svg, hits, games, W, label);
+}
+
+// ---------- views ----------
+const SHOW = 5;
+const VIEWS = {
+  nhl: {
+    collection: "matches", prefix: "nhl", noun: "game", won: nhlWon,
+    board: games => { const m = games.filter(nhlWon).length; const gm = games.reduce((s, g) => s + g.michal.goals, 0), gk = games.reduce((s, g) => s + g.marek.goals, 0); return { a: m, b: games.length - m, score: `${m} : ${games.length - m}`, sub: `goals ${gm} : ${gk}` }; }, label: nhlLabel, card: nhlCard, totals: nhlTotals,
+    charts: chron => { pairChart("nhl-goals-chart", chron, g => [g.michal.goals, g.marek.goals], nhlLabel, "Goals per game for Michal and Marek"); leadChart("nhl-lead-chart", chron, nhlWon, nhlLabel); },
+    empty: "No games yet. Send Claude a photo of the end-of-game stats screen to add the first one.",
+    footer: "EA NHL versus · added by Claude from the end-of-game stats screen",
+    games: [], expanded: false, loaded: false,
+  },
+  pingpong: {
+    collection: "pingpong", prefix: "pp", noun: "match", plural: "matches", boardLabel: "match wins", board: ppBoard, won: ppWon, label: ppLabel, totals: ppTotals,
+    groups: games => ppMatches(games).reverse(), card: ppMatchCard,
+    charts: chron => {
+      pairChart("pp-points-chart", chron, ppPoints, ppLabel, "Points per set for Michal and Marek");
+      const done = ppMatches(chron).filter(mt => mt.winner);
+      const fig = document.getElementById("pp-lead-chart");
+      if (done.length) { fig.hidden = false; leadChart("pp-lead-chart", done, matchWon, matchLabel); } else fig.hidden = true;
+    },
+    empty: "No sets yet. Tell Claude the score after a set to add the first one.",
+    footer: "Ping-pong · sets to 11, first to 3 sets wins the match",
+    games: [], expanded: false, loaded: false,
+  },
+};
+let active = location.hash === "#pingpong" ? "pingpong" : "nhl";
+
+function renderList(key) {
+  const v = VIEWS[key];
+  const list = document.getElementById(v.prefix + "-list"), more = document.getElementById(v.prefix + "-more");
+  const sorted = v.groups ? v.groups(v.games) : [...v.games].sort((a, b) => b.n - a.n);
+  list.replaceChildren(...(v.expanded ? sorted : sorted.slice(0, SHOW)).map(v.card));
+  const older = sorted.length - SHOW;
+  more.hidden = older <= 0;
+  const plural = n => n === 1 ? v.noun : (v.plural || v.noun + "s");
+  more.textContent = v.expanded ? `Show only the last ${SHOW} ${plural(SHOW)}` : `Show ${older} older ${plural(older)}`;
+}
+function renderBoard() {
+  const v = VIEWS[active];
+  const label = v.boardLabel || "wins";
+  document.getElementById("board-label-m").textContent = label;
+  document.getElementById("board-label-k").textContent = label;
+  const mWins = v.games.filter(v.won).length;
+  const b = v.board ? v.board(v.games) : { a: mWins, b: v.games.length - mWins, score: `${mWins} : ${v.games.length - mWins}`, sub: "" };
+  const tot = b.a + b.b;
+  const pct = x => `${Math.round(x / tot * 1000) / 10}%`;
+  document.getElementById("pct-m").textContent = v.loaded && tot ? pct(b.a) : "–";
+  document.getElementById("pct-k").textContent = v.loaded && tot ? pct(b.b) : "–";
+  document.getElementById("series").textContent = v.loaded ? b.score : "– : –";
+  const sub = document.getElementById("series-sub");
+  sub.textContent = v.loaded && b.sub ? `(${b.sub})` : "";
+  sub.hidden = !sub.textContent;
+  document.getElementById("footer").textContent = v.footer;
+}
+function renderView(key) {
+  const v = VIEWS[key], p = v.prefix;
+  const state = document.getElementById(p + "-state");
+  if (key === active) renderBoard();
+  if (!v.games.length) {
+    if (v.loaded) { state.hidden = false; state.textContent = v.empty; }
+    document.getElementById(p + "-list").replaceChildren();
+    document.getElementById(p + "-more").hidden = true;
+    document.getElementById(p + "-totals-wrap").hidden = true;
+    document.getElementById(p + "-charts").hidden = true;
+    return;
+  }
+  state.hidden = true;
+  v.totals(v.games);
+  document.getElementById(p + "-totals-wrap").hidden = false;
+  document.getElementById(p + "-charts").hidden = false;
+  // Charts measure the page, so draw them only while their view is visible
+  if (key === active) v.charts([...v.games].sort((a, b) => a.n - b.n));
+  renderList(key);
+}
+function setActive(key) {
+  active = key;
+  for (const k of Object.keys(VIEWS)) {
+    document.getElementById("view-" + k).hidden = k !== key;
+    document.getElementById("tab-" + k).setAttribute("aria-selected", String(k === key));
+  }
+  renderView(key);
+}
+document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
+  const key = t.dataset.view;
+  if (location.hash !== "#" + key) location.hash = key; else setActive(key);
+}));
+window.addEventListener("hashchange", () => setActive(location.hash === "#pingpong" ? "pingpong" : "nhl"));
+for (const key of Object.keys(VIEWS)) {
+  document.getElementById(VIEWS[key].prefix + "-more").addEventListener("click", () => { VIEWS[key].expanded = !VIEWS[key].expanded; renderList(key); });
+}
+setActive(active);
+
+(async () => {
+  const db = await claude.use("db");
+  if (!db) {
+    for (const v of Object.values(VIEWS)) document.getElementById(v.prefix + "-state").textContent = "Sign in to claude.ai to see the results.";
+    return;
+  }
+  for (const [key, v] of Object.entries(VIEWS)) {
+    const state = document.getElementById(v.prefix + "-state");
+    const timer = setTimeout(() => { if (!v.loaded) state.textContent = "Can't reach the results yet. They will appear when the connection comes back."; }, 10000);
+    db.collection(v.collection).onSnapshot(snap => {
+      if (!snap.metadata.fromCache) clearTimeout(timer);
+      v.loaded = true;
+      v.games = snap.docs.map(d => d.data());
+      renderView(key);
+    }, () => { clearTimeout(timer); state.hidden = false; state.textContent = "The results are unavailable right now."; });
+  }
+})();
+</script>
