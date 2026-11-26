@@ -1,12 +1,13 @@
 """Michal vs Marek: EA NHL and ping-pong results, read from photos with Gemini."""
 import asyncio
 import contextlib
+import hashlib
 import logging
 import os
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -167,9 +168,16 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
             raise HTTPException(404, "This photo is gone. Photos are kept for %d days." % s.photo_days)
         return FileResponse(path)
 
+    # Cloudflare and browsers cache /static for hours. A version taken from the file's content
+    # changes the URL whenever the file changes, so a new deploy is picked up at once.
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    for asset in ("app.js", "style.css"):
+        version = hashlib.sha256((STATIC / asset).read_bytes()).hexdigest()[:10]
+        page = page.replace(f'"/static/{asset}"', f'"/static/{asset}?v={version}"')
+
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

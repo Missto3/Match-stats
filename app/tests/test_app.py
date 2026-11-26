@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -137,6 +138,15 @@ def test_signed_in_person_can_change(public_client):
     r = public_client.post("/edit/api/nhl", json=NHL_GAME, headers=who)
     assert r.status_code == 201 and r.json()["created_by"] == "michal@example.com"
     assert public_client.get("/edit/api/me", headers=who).json() == {"user": "michal@example.com"}
+
+
+def test_page_links_versioned_assets(client):
+    # A new app.js or style.css gets a new URL, so a cached old copy is never used.
+    html = client.get("/").text
+    assert re.search(r'src="/static/app\.js\?v=[0-9a-f]{10}"', html)
+    assert re.search(r'href="/static/style\.css\?v=[0-9a-f]{10}"', html)
+    v = re.search(r"app\.js\?v=([0-9a-f]{10})", html).group(1)
+    assert client.get(f"/static/app.js?v={v}").status_code == 200
 
 
 def test_login_goes_back_to_the_page(client):
