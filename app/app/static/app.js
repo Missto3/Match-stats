@@ -12,6 +12,7 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = fals
 // Reading is public; changes go to /edit, which Cloudflare Access guards with a login.
 const EDIT = "/edit/api";
 let canEdit = false;
+let editorUser = "";
 
 // Ping-pong players; keep in sync with app/players.py. NHL is only ever Mišo vs Marek.
 const PLAYERS = { michal: "Mišo", marek: "Marek", mato: "Maťo", pali: "Pali" };
@@ -31,7 +32,7 @@ async function api(method, url, body) {
   const r = await fetch(url, opts);
   if (r.type === "opaqueredirect" || r.status === 401) {
     if (canEdit) { canEdit = false; applyLogin(); }
-    const e = new Error("Your login has expired. Tap “Log in” and try again."); e.errors = [e.message]; throw e;
+    const e = new Error("Your login has expired. Tap the person icon to log in again."); e.errors = [e.message]; throw e;
   }
   let data = null;
   try { data = await r.json(); } catch { /* empty body */ }
@@ -824,7 +825,7 @@ function setSection(key, id) {
 const SHOW = 5;
 const VIEWS = {
   nhl: {
-    prefix: "nhl", noun: "game", nouns: "games", boardLabel: "wins", add: "+ Add NHL game",
+    prefix: "nhl", noun: "game", nouns: "games", boardLabel: "wins", add: "Add NHL game",
     board: nhlBoard, totals: nhlTotals, card: nhlCard, insights: nhlInsights,
     charts(items, range) {
       const shown = range === "all" ? items : items.slice(-range);
@@ -838,7 +839,7 @@ const VIEWS = {
     items: [], expanded: false, loaded: false, range: 10,
   },
   pingpong: {
-    prefix: "pp", noun: "match", nouns: "matches", boardLabel: "match wins", add: "+ Add ping-pong match",
+    prefix: "pp", noun: "match", nouns: "matches", boardLabel: "match wins", add: "Add ping-pong match",
     board: ppBoard, totals: ppTotals, card: ppCard,
     insights: (items) => [...ppInsights(items), ppTable(VIEWS.pingpong.all)],
     charts(items, range) {
@@ -875,7 +876,8 @@ function renderBoard() {
   $("split-k").style.flexGrow = v.loaded && tot ? b.b : 1;
   $("split-m").hidden = v.loaded && tot && !b.a; $("split-k").hidden = v.loaded && tot && !b.b;
   $("footer").textContent = v.footer;
-  $("add").textContent = canEdit ? v.add : "Log in";
+  $("add-lbl").textContent = v.add;
+  $("add").setAttribute("aria-label", v.add);
 }
 function renderList(key) {
   const v = VIEWS[key];
@@ -928,7 +930,10 @@ function setActive(key) {
   renderSubnav();
   // In ping-pong the names on the scoreboard pick the pair; NHL is always Mišo vs Marek.
   $("name-m").disabled = $("name-k").disabled = key !== "pingpong";
-  for (const id of ["name-m", "name-k"]) $(id).title = key === "pingpong" ? "Tap to pick another player" : "";
+  for (const id of ["name-m", "name-k"]) {
+    $(id).title = key === "pingpong" ? "Tap to pick another player" : "";
+    $(id).closest(".side").classList.toggle("pickable", key === "pingpong");
+  }
   for (const k of Object.keys(VIEWS)) {
     $("view-" + k).hidden = k !== key;
     $("tab-" + k).setAttribute("aria-selected", String(k === key));
@@ -1013,8 +1018,9 @@ function openPicker(side) {
   }));
   picker.showModal();
 }
-$("name-m").addEventListener("click", () => openPicker(0));
-$("name-k").addEventListener("click", () => openPicker(1));
+// In ping-pong the whole side of the scoreboard (photo, name, numbers) opens the player picker.
+// The name stays a button so the keyboard can reach it; its click bubbles up to the side.
+[["name-m", 0], ["name-k", 1]].forEach(([id, i]) => $(id).closest(".side").addEventListener("click", () => { if (active === "pingpong") openPicker(i); }));
 $("picker-close").addEventListener("click", () => picker.close());
 picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); }); // tap outside closes
 window.addEventListener("hashchange", () => setActive(location.hash === "#pingpong" ? "pingpong" : "nhl"));
@@ -1137,20 +1143,18 @@ function ppFields(mt, note) {
   if (note) fields.append(note);
   const names = [PLAYERS[a], PLAYERS[b]];
   const hdr = el("div", "set-row");
-  hdr.append(el("span", ""), el("span", "h m", names[0]), el("span", "h k", names[1]), el("span", ""));
+  // Each column header in the colour of the player picked for it, not the scoreboard's left / right colour.
+  const ha = el("span", "h", names[0]), hb = el("span", "h", names[1]);
+  ha.style.color = `var(--p-${a})`; hb.style.color = `var(--p-${b})`;
+  hdr.append(el("span", ""), ha, hb, el("span", ""));
   fields.append(hdr);
   const sets = mt.sets && mt.sets.length ? mt.sets : [["", ""]];
   sets.forEach(([m, k], i) => fields.append(setRow(i, m, k, names)));
-  const tools = el("div", "photo-row");
+  // No swap button: the Left / Right column pickers above already swap the names.
+  const tools = el("div", "photo-row center");
   const add = el("button", "btn small", "+ Add set"); add.type = "button";
   add.addEventListener("click", () => { const s = ppSetsRaw(); s.push(["", ""]); ppFields({ ...ppCollectBase(), sets: s }, note); });
-  // Names read the wrong way round: swap the names, the numbers stay in their columns.
-  const swap = el("button", "btn small", "Swap names ↔"); swap.type = "button";
-  swap.addEventListener("click", () => {
-    const base = ppCollectBase();
-    ppFields({ ...base, player_a: base.player_b, player_b: base.player_a, sets: ppSetsRaw() }, note);
-  });
-  tools.append(add, swap);
+  tools.append(add);
   fields.append(tools);
   markEmpty(fields);
 }
@@ -1177,20 +1181,24 @@ function openEditor(sport, item) {
   editing = { sport, id: item ? item.id : null, photo: item ? item.photo : null };
   $("editor-title").textContent = `${item ? "Edit" : "Add"} ${sport === "nhl" ? "NHL game" : "ping-pong match"}`;
   $("photo-status").textContent = item && item.photo ? "Photo attached" : "";
-  $("photo-input").value = "";
+  $("photo-input").value = ""; $("photo-camera").value = "";
   showReadError(""); showFormErrors(null);
   if (sport === "nhl") nhlFields(item || {}); else ppFields(item || {});
   dlg.showModal();
 }
-$("add").addEventListener("click", () => {
-  if (canEdit) openEditor(active, null);
-  else location.href = `/edit/login?to=${active}`;
+// Logged out the + is grey; tapping it asks for the login first.
+$("add").addEventListener("click", () => { if (canEdit) openEditor(active, null); else location.href = `/edit/login?to=${active}`; });
+// Logged out: the person icon logs in. Logged in: it logs out of Cloudflare Access.
+$("account").addEventListener("click", () => {
+  if (!canEdit) location.href = `/edit/login?to=${active}`;
+  else if (confirm(`Log out ${shortUser(editorUser)}?`)) location.href = "/cdn-cgi/access/logout";
 });
 $("editor-close").addEventListener("click", () => dlg.close());
 $("editor-cancel").addEventListener("click", () => dlg.close());
 fields.addEventListener("input", (e) => { if (e.target.tagName === "INPUT") e.target.classList.toggle("check", e.target.value.trim() === ""); });
 
-$("photo-input").addEventListener("change", async (e) => {
+// "Take photo" opens the camera on phones, "Choose photo" the gallery; both read the photo the same way.
+async function readPhoto(e) {
   const file = e.target.files[0];
   if (!file) return;
   const status = $("photo-status");
@@ -1213,7 +1221,9 @@ $("photo-input").addEventListener("change", async (e) => {
     status.textContent = "";
     showReadError(err.message);
   }
-});
+}
+$("photo-input").addEventListener("change", readPhoto);
+$("photo-camera").addEventListener("change", readPhoto);
 
 $("editor-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1234,11 +1244,17 @@ $("editor-form").addEventListener("submit", async (e) => {
 // Shows or hides everything that needs a login: the add button text, Edit/Delete and the change history.
 function applyLogin() {
   $("history").hidden = !canEdit;
+  $("add").classList.toggle("off", !canEdit);
+  $("add").title = canEdit ? "" : "Log in to add";
+  const acc = $("account");
+  acc.classList.toggle("on", canEdit);
+  acc.setAttribute("aria-label", canEdit ? `Logged in as ${shortUser(editorUser)}. Log out` : "Log in");
+  acc.title = acc.getAttribute("aria-label");
   for (const key of Object.keys(VIEWS)) if (VIEWS[key].loaded) renderView(key);
   if (!VIEWS[active].loaded) renderBoard();
 }
 async function checkLogin() {
-  try { await api("GET", `${EDIT}/me`); canEdit = true; } catch { canEdit = false; }
+  try { editorUser = (await api("GET", `${EDIT}/me`)).user; canEdit = true; } catch { canEdit = false; }
   applyLogin();
   if (canEdit) loadHistory();
 }

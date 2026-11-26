@@ -58,7 +58,7 @@ Both players are always in the same order everywhere: Michal first (red), Marek 
 
 Public (no login): `GET /`, `GET /api/{nhl|pingpong}`, `GET /photos/{name}`, `GET /api/me`.
 Behind Cloudflare Access (path `/edit`): `POST /edit/api/{sport}`, `PUT /edit/api/{sport}/{id}`, `DELETE /edit/api/{sport}/{id}`, `POST /edit/api/{sport}/read` (multipart `photo`, returns `{photo, reading, error}`), `GET /edit/api/history`, `GET /edit/api/me` (who is signed in), `GET /edit/login?to=nhl|pingpong` (goes back to the page after the Access login).
-Every `/edit` route returns 401 when there is no `Cf-Access-Authenticated-User-Email` header (or `DEV_USER`). The UI calls `/edit/api/me` on load: on 200 it shows Add/Edit/Delete and history, otherwise a "Log in" button.
+Every `/edit` route returns 401 when there is no `Cf-Access-Authenticated-User-Email` header (or `DEV_USER`). The UI calls `/edit/api/me` on load: on 200 it shows Add/Edit/Delete and history, otherwise the + button is grey and the person icon (top left) logs in. Logged in, the person icon logs out through Cloudflare Access (`/cdn-cgi/access/logout`).
 Validation errors return 422 with `{"detail": {"errors": [plain-English messages]}}`.
 
 ## Rules that must not change without the owner asking

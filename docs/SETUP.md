@@ -142,9 +142,9 @@ Pozerať výsledky a fotky môže ktokoľvek s linkom. Pridávať, meniť, maza�
 Ak už máš Access aplikáciu na celú doménu (bez Path), zmaž ju, inak bude login pýtať aj na čítanie.
 
 **Test** v anonymnom okne alebo na mobile s vypnutou Wi-Fi:
-- `https://stats.tvojadomena.sk` sa otvorí bez prihlásenia a vpravo hore je tlačidlo **Log in**.
+- `https://stats.tvojadomena.sk` sa otvorí bez prihlásenia vľavo hore je ikona panáčika (prihlásenie) a vpravo sivé **+**.
 - `https://stats.tvojadomena.sk/edit/api/me` musí ukázať prihlásenie Cloudflare. Ak namiesto toho ukáže `Log in to change anything.`, Access na ceste `/edit` nie je nastavený.
-- Po **Log in** sa vrátiš na stránku a tlačidlo sa zmení na **+ Add …**; pri zápasoch pribudne Edit a Delete.
+- Po prihlásení sa vrátiš na stránku, panáčik je vyplnený a **+** zafarbené; pri zápasoch pribudne Edit a Delete. Ťuknutím na panáčika sa odhlásiš.
 
 **Na plochu telefónu:** v Chrome menu ⋮ → **Pridať na plochu**, na iPhone v Safari **Zdieľať** → **Pridať na plochu**.
 
