@@ -32,6 +32,16 @@ def load_env_file(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def email_key(email: str) -> str:
+    """One form for every way of writing the same address: lower case, and for Gmail without dots
+    and +tags, since Gmail delivers michal.fekete22+x@gmail.com to michalfekete22@gmail.com."""
+    local, _, domain = email.strip().lower().partition("@")
+    if domain in ("gmail.com", "googlemail.com"):
+        local = local.split("+")[0].replace(".", "")
+        domain = "gmail.com"
+    return f"{local}@{domain}" if domain else local
+
+
 class Settings:
     def __init__(self):
         load_env_file(Path(os.environ.get("ENV_FILE", ".env")))
@@ -45,7 +55,7 @@ class Settings:
         for pair in os.environ.get("PLAYER_EMAILS", "").split(","):
             pid, _, email = pair.partition(":")
             if pid.strip() in PLAYERS and email.strip():
-                self.player_emails[email.strip().lower()] = pid.strip()
+                self.player_emails[email_key(email)] = pid.strip()
 
     @property
     def photo_dir(self) -> Path:
@@ -87,12 +97,14 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
             raise HTTPException(401, "Log in to change anything.")
         return u
 
+    unmatched: set[str] = set()
+
     def player_of(u: str | None) -> str | None:
         """The player id behind a login email (or a bare player id, as DEV_USER uses)."""
         if not u:
             return None
         u = u.strip().lower()
-        return s.player_emails.get(u) or (u if u in PLAYERS else None)
+        return s.player_emails.get(email_key(u)) or (u if u in PLAYERS else None)
 
     def shown(u: str | None) -> str | None:
         """What the app shows for whoever added or changed something: the player's name,
@@ -133,6 +145,10 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
     def me_editor(request: Request):
         u = editor(request)
         pid = player_of(u)
+        if pid is None and u not in unmatched:
+            # Once per login, so `docker compose logs` shows which address to put in PLAYER_EMAILS.
+            unmatched.add(u)
+            log.warning("login %s is not in PLAYER_EMAILS (%d addresses known)", u, len(s.player_emails))
         return {"user": shown(u), "player": pid}
 
     @app.get("/edit/api/history")

@@ -349,4 +349,3 @@ button.team-bar[aria-expanded="true"] { background: var(--bg); }
 .logout-body p { margin: 0; }
 .logout-face { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; border: 3px solid var(--line); margin-bottom: 6px; }
 #logout .dlg-foot { justify-content: center; }
-#logout a.btn { text-decoration: none; }

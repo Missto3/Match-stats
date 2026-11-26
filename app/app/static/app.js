@@ -1206,6 +1206,20 @@ function openLogout() {
 }
 $("logout-close").addEventListener("click", () => logoutDlg.close());
 $("logout-cancel").addEventListener("click", () => logoutDlg.close());
+// Log out in the background and stay in the app: Cloudflare's logout address clears the login cookie
+// for this site. Only if the login is somehow still there do we open Cloudflare's own logout page.
+$("logout-go").addEventListener("click", async () => {
+  const go = $("logout-go"); go.disabled = true;
+  try { await fetch("/cdn-cgi/access/logout", { redirect: "manual", credentials: "same-origin", cache: "no-store" }); } catch { /* checked below */ }
+  let still = false;
+  try { await api("GET", `${EDIT}/me`); still = true; } catch { /* logged out */ }
+  if (still) { location.href = "/cdn-cgi/access/logout"; return; }
+  go.disabled = false;
+  logoutDlg.close();
+  editorUser = ""; editorPlayer = null; canEdit = false;
+  applyLogin();
+  toast("Logged out");
+});
 logoutDlg.addEventListener("click", (e) => { if (e.target === logoutDlg) logoutDlg.close(); }); // tap outside closes
 $("editor-close").addEventListener("click", () => dlg.close());
 $("editor-cancel").addEventListener("click", () => dlg.close());

@@ -101,6 +101,16 @@ def test_login_emails_show_as_player_names(settings, monkeypatch):
         assert c.get("/edit/api/me").json() == {"user": "tester", "player": None}
 
 
+def test_gmail_dots_and_tags_match(settings, monkeypatch):
+    monkeypatch.setenv("PLAYER_EMAILS", "michal:michal.fekete22@gmail.com")
+    from app.main import Settings
+    with TestClient(create_app(Settings())) as c:
+        for e in ("michalfekete22@gmail.com", "Michal.Fekete22+nhl@googlemail.com", "michal.fekete22@gmail.com"):
+            assert c.get("/edit/api/me", headers={"cf-access-authenticated-user-email": e}).json()["player"] == "michal"
+        # Other domains keep their dots: there they can be a different person.
+        assert c.get("/edit/api/me", headers={"cf-access-authenticated-user-email": "michalfekete22@example.com"}).json()["player"] is None
+
+
 def test_invalid_game_is_refused_with_reasons(client):
     bad = copy.deepcopy(NHL_GAME)
     bad["michal"]["goals"] = None
