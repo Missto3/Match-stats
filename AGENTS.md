@@ -78,7 +78,7 @@ Validation errors return 422 with `{"detail": {"errors": [plain-English messages
 - Section menu per sport. NHL: Overview, Ratings, Teams, Stats, Games. Ping-pong: Overview, Table, Drama, Stats, Matches. Sections are tagged with `data-sec` and CSS shows only the chosen one.
 - Overview: Form (last 5/10/30/all), recent results as compact rows, trend charts (last 10 / all).
 - NHL ratings are an EA-style 40–99 score per player, computed in `nhlRatings()` in app.js. Weights and ranges are guesses; the owner may ask to tune them.
-- Ping-pong pair: tap a name on the scoreboard to pick a player from cards; ⇄ under the score swaps sides. Player faces come from `static/players/<id>.jpg` (git-ignored, copied to the server by hand) and show next to the names and on the cards; without one the card shows the first letter.
+- Ping-pong pair: tap a name on the scoreboard to pick a player from cards; ⇄ under the score swaps sides. Player faces come from `static/players/<id>.jpg` and show next to the names and on the cards; without one the card shows the first letter.
 - Spacing scale: 32px between sections, 12px inside a section, 8px inside a component. Colours are CSS variables in `style.css`, with a dark theme.
 
 ## Gemini
