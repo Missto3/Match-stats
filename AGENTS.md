@@ -53,7 +53,9 @@ Both players are always in the same order everywhere: Michal first (red), Marek 
 
 ## API
 
-`GET /api/{nhl|pingpong}`, `POST /api/{sport}`, `PUT /api/{sport}/{id}`, `DELETE /api/{sport}/{id}`, `POST /api/{sport}/read` (multipart `photo`, returns `{photo, reading, error}`), `GET /photos/{name}`, `GET /api/history`, `GET /api/me`.
+Public (no login): `GET /`, `GET /api/{nhl|pingpong}`, `GET /photos/{name}`, `GET /api/me`.
+Behind Cloudflare Access (path `/edit`): `POST /edit/api/{sport}`, `PUT /edit/api/{sport}/{id}`, `DELETE /edit/api/{sport}/{id}`, `POST /edit/api/{sport}/read` (multipart `photo`, returns `{photo, reading, error}`), `GET /edit/api/history`, `GET /edit/api/me` (who is signed in), `GET /edit/login?to=nhl|pingpong` (goes back to the page after the Access login).
+Every `/edit` route returns 401 when there is no `Cf-Access-Authenticated-User-Email` header (or `DEV_USER`). The UI calls `/edit/api/me` on load: on 200 it shows Add/Edit/Delete and history, otherwise a "Log in" button.
 Validation errors return 422 with `{"detail": {"errors": [plain-English messages]}}`.
 
 ## Rules that must not change without the owner asking
@@ -62,7 +64,7 @@ Validation errors return 422 with `{"detail": {"errors": [plain-English messages
 - Never guess a number. Gemini returns `null` for anything it cannot read, the form highlights empty fields, and nothing is saved until a person confirms.
 - Keep `validate.py` as the single source of truth for what a valid game or match is.
 - Photos are deleted after 90 days (`PHOTO_RETENTION_DAYS`).
-- The app has no login of its own. Cloudflare Access is the login. Never expose port 8000 to the internet directly.
+- The app has no login of its own. Cloudflare Access on the path `/edit` is the login; reading stays public. Anything new that changes data goes under `/edit`. Never expose port 8000 to the internet directly.
 - Secrets live only in `app/.env` (git-ignored). Never commit a key.
 - Commits use the identity `Missto3 <110889208+Missto3@users.noreply.github.com>`, never a work email.
 

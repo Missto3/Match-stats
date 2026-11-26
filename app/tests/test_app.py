@@ -5,8 +5,11 @@ import time
 from pathlib import Path
 
 import httpx
+import pytest
+from fastapi.testclient import TestClient
 
 from app import gemini, photos, validate
+from app.main import create_app
 from app.db import DB
 from app.importer import import_nhl, import_pingpong
 from conftest import NHL_GAME
@@ -54,7 +57,7 @@ def test_pingpong_match_rules():
 
 # ---------- API: create, edit, delete, history ----------
 def test_nhl_crud_and_history(client):
-    r = client.post("/api/nhl", json=NHL_GAME)
+    r = client.post("/edit/api/nhl", json=NHL_GAME)
     assert r.status_code == 201
     game = r.json()
     assert game["created_by"] == "tester@example.com"
@@ -62,13 +65,13 @@ def test_nhl_crud_and_history(client):
 
     changed = copy.deepcopy(NHL_GAME)
     changed["michal"]["shots"] = 21
-    r = client.put(f"/api/nhl/{game['id']}", json=changed, headers={"cf-access-authenticated-user-email": "marek@example.com"})
+    r = client.put(f"/edit/api/nhl/{game['id']}", json=changed, headers={"cf-access-authenticated-user-email": "marek@example.com"})
     assert r.status_code == 200 and r.json()["michal"]["shots"] == 21
 
-    assert client.delete(f"/api/nhl/{game['id']}").status_code == 200
+    assert client.delete(f"/edit/api/nhl/{game['id']}").status_code == 200
     assert client.get("/api/nhl").json() == []
 
-    hist = client.get("/api/history").json()
+    hist = client.get("/edit/api/history").json()
     assert [h["action"] for h in hist] == ["delete", "update", "create"]
     assert hist[1]["user"] == "marek@example.com"
     assert hist[1]["before"]["michal"]["shots"] == 20 and hist[1]["after"]["michal"]["shots"] == 21
@@ -77,7 +80,7 @@ def test_nhl_crud_and_history(client):
 def test_invalid_game_is_refused_with_reasons(client):
     bad = copy.deepcopy(NHL_GAME)
     bad["michal"]["goals"] = None
-    r = client.post("/api/nhl", json=bad)
+    r = client.post("/edit/api/nhl", json=bad)
     assert r.status_code == 422
     assert "Michal: goals is missing." in r.json()["detail"]["errors"]
     assert client.get("/api/nhl").json() == []
@@ -85,20 +88,67 @@ def test_invalid_game_is_refused_with_reasons(client):
 
 def test_pingpong_crud(client):
     m = {"played_on": "2026-11-17", "first_serve": "marek", "sets": [[5, 11], [7, 11], [9, 11]], "photo": None}
-    created = client.post("/api/pingpong", json=m).json()
+    created = client.post("/edit/api/pingpong", json=m).json()
     assert created["sets"] == [[5, 11], [7, 11], [9, 11]]
     m2 = dict(m, sets=[[5, 11], [7, 11], [11, 9], [9, 11]])
-    assert client.put(f"/api/pingpong/{created['id']}", json=m2).json()["sets"][2] == [11, 9]
-    assert client.put("/api/pingpong/999", json=m2).status_code == 404
+    assert client.put(f"/edit/api/pingpong/{created['id']}", json=m2).json()["sets"][2] == [11, 9]
+    assert client.put("/edit/api/pingpong/999", json=m2).status_code == 404
 
 
 def test_unknown_sport_404(client):
     assert client.get("/api/golf").status_code == 404
 
 
+# ---------- login only for changes ----------
+@pytest.fixture
+def public_client(settings, monkeypatch):
+    # No Cloudflare Access header and no DEV_USER: a visitor with the link.
+    settings.dev_user = ""
+    with TestClient(create_app(settings)) as c:
+        yield c
+
+
+def test_visitor_can_read_but_not_change(public_client, settings):
+    c = public_client
+    gid = c.app.state.db.create("nhl", NHL_GAME, "michal@example.com")["id"]
+    photo = photos.save(settings.photo_dir, b"img", "image/jpeg")
+    assert c.get("/api/nhl").status_code == 200 and len(c.get("/api/nhl").json()) == 1
+    assert c.get("/api/pingpong").status_code == 200
+    assert c.get(f"/photos/{photo}").status_code == 200  # photos stay public
+    assert c.get("/").status_code == 200
+    assert c.post("/edit/api/nhl", json=NHL_GAME).status_code == 401
+    assert c.put(f"/edit/api/nhl/{gid}", json=NHL_GAME).status_code == 401
+    assert c.delete(f"/edit/api/nhl/{gid}").status_code == 401
+    assert c.post("/edit/api/nhl/read", files={"photo": ("a.jpg", b"\xff\xd8", "image/jpeg")}).status_code == 401
+    assert c.get("/edit/api/history").status_code == 401
+    assert c.get("/edit/api/me").status_code == 401
+    assert len(c.get("/api/nhl").json()) == 1
+
+
+def test_old_public_write_routes_are_gone(client):
+    assert client.post("/api/nhl", json=NHL_GAME).status_code == 405
+    assert client.post("/api/pingpong/read", files={"photo": ("a.jpg", b"\xff\xd8", "image/jpeg")}).status_code in (404, 405)
+    assert client.get("/api/history").status_code == 404
+    assert client.get("/api/nhl").json() == []
+
+
+def test_signed_in_person_can_change(public_client):
+    who = {"cf-access-authenticated-user-email": "michal@example.com"}
+    r = public_client.post("/edit/api/nhl", json=NHL_GAME, headers=who)
+    assert r.status_code == 201 and r.json()["created_by"] == "michal@example.com"
+    assert public_client.get("/edit/api/me", headers=who).json() == {"user": "michal@example.com"}
+
+
+def test_login_goes_back_to_the_page(client):
+    r = client.get("/edit/login?to=pingpong", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/#pingpong"
+    r = client.get("/edit/login?to=https://evil.example", follow_redirects=False)
+    assert r.headers["location"] == "/"
+
+
 # ---------- photos ----------
 def test_photo_upload_without_key_keeps_photo(client, settings):
-    r = client.post("/api/nhl/read", files={"photo": ("a.jpg", b"\xff\xd8fake", "image/jpeg")})
+    r = client.post("/edit/api/nhl/read", files={"photo": ("a.jpg", b"\xff\xd8fake", "image/jpeg")})
     body = r.json()
     assert r.status_code == 200 and body["reading"] is None and "GEMINI_API_KEY" in body["error"]
     assert (settings.photo_dir / body["photo"]).is_file()
@@ -106,7 +156,7 @@ def test_photo_upload_without_key_keeps_photo(client, settings):
 
 
 def test_photo_rejects_other_files(client):
-    r = client.post("/api/nhl/read", files={"photo": ("a.txt", b"hello", "text/plain")})
+    r = client.post("/edit/api/nhl/read", files={"photo": ("a.txt", b"hello", "text/plain")})
     assert r.status_code == 415
 
 
@@ -122,7 +172,7 @@ def test_cleanup_deletes_only_old_photos(client, settings):
     past = time.time() - 91 * 86400
     os.utime(folder / old, (past, past))
     game = dict(copy.deepcopy(NHL_GAME), photo=old)
-    gid = client.post("/api/nhl", json=game).json()["id"]
+    gid = client.post("/edit/api/nhl", json=game).json()["id"]
     client.app.state.run_cleanup()
     assert not (folder / old).exists() and (folder / new).exists()
     assert client.get("/api/nhl").json()[0]["photo"] is None

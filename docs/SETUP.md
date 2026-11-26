@@ -126,18 +126,25 @@ Otvor **one.dash.cloudflare.com** (Zero Trust) → **Networks** → **Tunnels**.
 
 **Ešte nič neotváraj z internetu.** Najprv urob krok 7, inak by stránku mohol meniť ktokoľvek.
 
-## 7. Cloudflare Access (prihlásenie len pre vás dvoch)
+## 7. Cloudflare Access (prihlásenie len na zapisovanie)
+
+Pozerať výsledky a fotky môže ktokoľvek s linkom. Pridávať, meniť, mazať, čítať fotky cez Gemini a vidieť históriu zmien sa dá len po prihlásení. Všetko to beží pod cestou `/edit`, takže Access chráni len túto cestu.
 
 1. V Zero Trust → **Access** → **Applications** → **Add an application** → **Self-hosted**.
-2. **Application name:** `Match stats`. **Session Duration:** napríklad *1 month*, aby ste sa nemuseli prihlasovať často.
-3. **Application domain:** subdoména a doména z kroku 6 (napríklad `stats.tvojadomena.sk`).
+2. **Application name:** `Match stats edit`. **Session Duration:** napríklad *1 month*, aby ste sa nemuseli prihlasovať často.
+3. **Application domain:** subdoména a doména z kroku 6 (napríklad `stats.tvojadomena.sk`) a do **Path** napíš `edit`.
 4. **Next** → policy:
-   - **Policy name:** `Michal a Marek`
+   - **Policy name:** `Zapisovatelia`
    - **Action:** Allow
-   - **Include** → **Emails** → tvoj e-mail a Marekov e-mail
-5. **Next** → pri **Identity providers** stačí **One-time PIN** (kód príde e-mailom). **Save**.
+   - **Include** → **Emails** → e-maily ľudí, ktorí môžu zapisovať
+5. **Next** → pri **Identity providers** stačí **One-time PIN** (kód príde e-mailom), prípadne pridaj **Google**. **Save**.
 
-**Test:** na mobile s vypnutou Wi-Fi otvor `https://stats.tvojadomena.sk`. Cloudflare sa opýta na e-mail a pošle kód. Po zadaní sa otvorí aplikácia. Skús aj e-mail, ktorý v zozname nie je: kód nepríde a dnu sa nedostaneš.
+Ak už máš Access aplikáciu na celú doménu (bez Path), zmaž ju, inak bude login pýtať aj na čítanie.
+
+**Test** v anonymnom okne alebo na mobile s vypnutou Wi-Fi:
+- `https://stats.tvojadomena.sk` sa otvorí bez prihlásenia a vpravo hore je tlačidlo **Log in**.
+- `https://stats.tvojadomena.sk/edit/api/me` musí ukázať prihlásenie Cloudflare. Ak namiesto toho ukáže `Log in to change anything.`, Access na ceste `/edit` nie je nastavený.
+- Po **Log in** sa vrátiš na stránku a tlačidlo sa zmení na **+ Add …**; pri zápasoch pribudne Edit a Delete.
 
 **Na plochu telefónu:** v Chrome menu ⋮ → **Pridať na plochu**, na iPhone v Safari **Zdieľať** → **Pridať na plochu**.
 

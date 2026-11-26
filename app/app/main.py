@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -72,6 +72,13 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
         # Cloudflare Access puts the signed-in person's email in this header.
         return request.headers.get("cf-access-authenticated-user-email") or s.dev_user or "unknown"
 
+    def editor(request: Request) -> str:
+        # Everything under /edit sits behind Cloudflare Access; without a signed-in person, refuse.
+        u = request.headers.get("cf-access-authenticated-user-email") or s.dev_user
+        if not u:
+            raise HTTPException(401, "Log in to change anything.")
+        return u
+
     def sport_or_404(sport: str):
         if sport not in SPORTS:
             raise HTTPException(404, "Unknown sport.")
@@ -87,39 +94,55 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
     def me(request: Request):
         return {"user": user(request), "reader": bool(s.api_key), "photo_days": s.photo_days}
 
-    @app.get("/api/history")
-    def history(limit: int = 50):
-        return db.audit(min(max(limit, 1), 500))
-
+    # Reading is public. Everything that changes data, reads a photo with Gemini or shows
+    # who changed what lives under /edit, which Cloudflare Access protects.
     @app.get("/api/{sport}")
     def list_items(sport: str):
         sport_or_404(sport)
         return db.list(sport)
 
-    @app.post("/api/{sport}", status_code=201)
-    def create(sport: str, data: dict, request: Request):
-        sport_or_404(sport)
-        check(sport, data)
-        return db.create(sport, data, user(request))
+    @app.get("/edit/login")
+    def login(to: str = ""):
+        # Cloudflare Access asks for the login before this runs; then go back to the page.
+        return RedirectResponse("/" + ("#" + to if to in SPORTS else ""), status_code=303)
 
-    @app.put("/api/{sport}/{item_id}")
-    def update(sport: str, item_id: int, data: dict, request: Request):
+    @app.get("/edit/api/me")
+    def me_editor(request: Request):
+        return {"user": editor(request)}
+
+    @app.get("/edit/api/history")
+    def history(request: Request, limit: int = 50):
+        editor(request)
+        return db.audit(min(max(limit, 1), 500))
+
+    @app.post("/edit/api/{sport}", status_code=201)
+    def create(sport: str, data: dict, request: Request):
+        u = editor(request)
         sport_or_404(sport)
         check(sport, data)
-        item = db.update(sport, item_id, data, user(request))
+        return db.create(sport, data, u)
+
+    @app.put("/edit/api/{sport}/{item_id}")
+    def update(sport: str, item_id: int, data: dict, request: Request):
+        u = editor(request)
+        sport_or_404(sport)
+        check(sport, data)
+        item = db.update(sport, item_id, data, u)
         if item is None:
             raise HTTPException(404, "Not found.")
         return item
 
-    @app.delete("/api/{sport}/{item_id}")
+    @app.delete("/edit/api/{sport}/{item_id}")
     def delete(sport: str, item_id: int, request: Request):
+        u = editor(request)
         sport_or_404(sport)
-        if db.delete(sport, item_id, user(request)) is None:
+        if db.delete(sport, item_id, u) is None:
             raise HTTPException(404, "Not found.")
         return {"deleted": item_id}
 
-    @app.post("/api/{sport}/read")
-    async def read_photo(sport: str, photo: UploadFile = File(...)):
+    @app.post("/edit/api/{sport}/read")
+    async def read_photo(sport: str, request: Request, photo: UploadFile = File(...)):
+        editor(request)
         sport_or_404(sport)
         mime = (photo.content_type or "").lower()
         if mime not in photos.ALLOWED:

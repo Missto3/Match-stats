@@ -50,10 +50,10 @@ Copy the `data` folder. `stats.db` holds everything except photos.
 ## Cloudflare Tunnel and Access
 
 1. In the Cloudflare dashboard, go to Zero Trust > Networks > Tunnels and add a public hostname to your existing tunnel, for example `stats.<your-domain>`. Point it to `http://<server-ip>:8000`.
-2. Go to Zero Trust > Access > Applications and add a self-hosted application for the same hostname. Add a policy that allows only your email and Marek's email (login with a one-time PIN by email is enough).
-3. Open `https://stats.<your-domain>` on your phone, log in, and add it to the home screen.
+2. Go to Zero Trust > Access > Applications and add a self-hosted application for the same hostname with the path `edit`. Add a policy that allows only the emails of the people who may add results (login with a one-time PIN by email is enough).
+3. Open `https://stats.<your-domain>` on your phone, tap "Log in", and add it to the home screen.
 
-Without Access the app has no login, and anyone who finds the address can change the data. Don't publish the hostname without the Access application.
+Reading (pages, `GET /api/...`, photos) is public. Everything that changes data, reads a photo with Gemini or shows the change history is under `/edit`. The app refuses `/edit` requests without the Cloudflare Access header, but anyone who can reach port 8000 directly can send that header, so keep port 8000 off the internet and protect `/edit` with Access.
 
 ## Run on a laptop (for testing)
 

@@ -9,11 +9,20 @@ const shortUser = (u) => (u || "").split("@")[0] || "someone";
 let toastTimer;
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3000); }
 
+// Reading is public; changes go to /edit, which Cloudflare Access guards with a login.
+const EDIT = "/edit/api";
+let canEdit = false;
+
 async function api(method, url, body) {
-  const opts = { method, headers: {} };
+  // "manual": when the Access login is missing or expired, Cloudflare answers with a redirect to its login page.
+  const opts = { method, headers: {}, redirect: "manual" };
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
   const r = await fetch(url, opts);
+  if (r.type === "opaqueredirect" || r.status === 401) {
+    if (canEdit) { canEdit = false; applyLogin(); }
+    const e = new Error("Your login has expired. Tap “Log in” and try again."); e.errors = [e.message]; throw e;
+  }
   let data = null;
   try { data = await r.json(); } catch { /* empty body */ }
   if (!r.ok) {
@@ -47,10 +56,12 @@ function sheet(headEl, tbody, item, sport) {
   foot.append(el("span", "by", `added by ${shortUser(item.created_by)}`));
   if (sport === "pingpong" && item.first_serve) foot.append(el("span", "muted", "● served first"));
   if (item.photo) { const a = el("a", "", "Photo"); a.href = `/photos/${item.photo}`; a.target = "_blank"; a.rel = "noopener"; foot.append(a); }
-  const edit = el("button", "btn small", "Edit"); edit.type = "button"; edit.addEventListener("click", () => openEditor(sport, item));
-  const del = el("button", "btn small", "Delete"); del.type = "button";
-  del.addEventListener("click", () => confirmDelete(foot, sport, item));
-  foot.append(edit, del);
+  if (canEdit) {
+    const edit = el("button", "btn small", "Edit"); edit.type = "button"; edit.addEventListener("click", () => openEditor(sport, item));
+    const del = el("button", "btn small", "Delete"); del.type = "button";
+    del.addEventListener("click", () => confirmDelete(foot, sport, item));
+    foot.append(edit, del);
+  }
   c.append(headEl, scroll, foot);
   return c;
 }
@@ -62,7 +73,7 @@ function confirmDelete(foot, sport, item) {
   no.addEventListener("click", () => foot.replaceChildren(...keep));
   yes.addEventListener("click", async () => {
     yes.disabled = true;
-    try { await api("DELETE", `/api/${sport}/${item.id}`); toast("Deleted"); await load(sport); }
+    try { await api("DELETE", `${EDIT}/${sport}/${item.id}`); toast("Deleted"); await load(sport); }
     catch (e) { toast(e.message); foot.replaceChildren(...keep); }
   });
   foot.replaceChildren(q, yes, no);
@@ -777,7 +788,7 @@ function renderBoard() {
   $("split-k").style.flexGrow = v.loaded && tot ? b.b : 1;
   $("split-m").hidden = v.loaded && tot && !b.a; $("split-k").hidden = v.loaded && tot && !b.b;
   $("footer").textContent = v.footer;
-  $("add").textContent = v.add;
+  $("add").textContent = canEdit ? v.add : "Log in";
 }
 function renderList(key) {
   const v = VIEWS[key];
@@ -835,8 +846,9 @@ async function load(key) {
   loadHistory();
 }
 async function loadHistory() {
+  if (!canEdit) return;
   try {
-    const rows = await api("GET", "/api/history?limit=20");
+    const rows = await api("GET", `${EDIT}/history?limit=20`);
     const words = { create: "added", update: "changed", delete: "deleted" };
     $("history-list").replaceChildren(...rows.map((r) => {
       const when = new Date(r.at).toLocaleString();
@@ -997,7 +1009,10 @@ function openEditor(sport, item) {
   if (sport === "nhl") nhlFields(item || {}); else ppFields(item || {});
   dlg.showModal();
 }
-$("add").addEventListener("click", () => openEditor(active, null));
+$("add").addEventListener("click", () => {
+  if (canEdit) openEditor(active, null);
+  else location.href = `/edit/login?to=${active}`;
+});
 $("editor-close").addEventListener("click", () => dlg.close());
 $("editor-cancel").addEventListener("click", () => dlg.close());
 fields.addEventListener("input", (e) => { if (e.target.tagName === "INPUT") e.target.classList.toggle("check", e.target.value.trim() === ""); });
@@ -1010,7 +1025,7 @@ $("photo-input").addEventListener("change", async (e) => {
   showReadError("");
   const fd = new FormData(); fd.append("photo", file);
   try {
-    const res = await api("POST", `/api/${editing.sport}/read`, fd);
+    const res = await api("POST", `${EDIT}/${editing.sport}/read`, fd);
     editing.photo = res.photo;
     if (res.error) { status.textContent = "Photo attached"; showReadError(res.error); return; }
     status.textContent = "Photo read. Check the numbers.";
@@ -1032,8 +1047,8 @@ $("editor-form").addEventListener("submit", async (e) => {
   data.photo = editing.photo;
   const save = $("editor-save"); save.disabled = true;
   try {
-    if (editing.id) await api("PUT", `/api/${editing.sport}/${editing.id}`, data);
-    else await api("POST", `/api/${editing.sport}`, data);
+    if (editing.id) await api("PUT", `${EDIT}/${editing.sport}/${editing.id}`, data);
+    else await api("POST", `${EDIT}/${editing.sport}`, data);
     dlg.close();
     toast(editing.id ? "Saved" : "Added");
     await load(editing.sport);
@@ -1042,5 +1057,19 @@ $("editor-form").addEventListener("submit", async (e) => {
   } finally { save.disabled = false; }
 });
 
+// Shows or hides everything that needs a login: the add button text, Edit/Delete and the change history.
+function applyLogin() {
+  $("history").hidden = !canEdit;
+  for (const key of Object.keys(VIEWS)) if (VIEWS[key].loaded) renderView(key);
+  if (!VIEWS[active].loaded) renderBoard();
+}
+async function checkLogin() {
+  try { await api("GET", `${EDIT}/me`); canEdit = true; } catch { canEdit = false; }
+  applyLogin();
+  if (canEdit) loadHistory();
+}
+
 setActive(active);
+applyLogin();
 load("nhl"); load("pingpong");
+checkLogin();
