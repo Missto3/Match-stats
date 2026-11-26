@@ -29,7 +29,7 @@ def test_nhl_reports_missing_and_bad_values():
     g["marek"]["toa"] = "11.01"
     g["marek"]["pp"] = "one"
     errors = validate.nhl(g)
-    assert "Michal: shots is missing." in errors
+    assert "Mišo: shots is missing." in errors
     assert "Marek: toa must look like 02:00." in errors
     assert "Marek: pp must look like 1/2." in errors
 
@@ -92,7 +92,7 @@ def test_invalid_game_is_refused_with_reasons(client):
     bad["michal"]["goals"] = None
     r = client.post("/edit/api/nhl", json=bad)
     assert r.status_code == 422
-    assert "Michal: goals is missing." in r.json()["detail"]["errors"]
+    assert "Mišo: goals is missing." in r.json()["detail"]["errors"]
     assert client.get("/api/nhl").json() == []
 
 
@@ -259,6 +259,9 @@ def test_app_js_knows_every_player():
     line = next(l for l in js.splitlines() if l.startswith("const PLAYERS"))
     for pid, name in PLAYERS.items():
         assert f'{pid}: "{name}"' in line
+    css = (ROOT / "app" / "app" / "static" / "style.css").read_text(encoding="utf-8")
+    for pid in PLAYERS:
+        assert css.count(f"--p-{pid}:") == 2, f"{pid} needs a colour for light and dark mode"
 
 
 def test_gemini_errors_become_plain_messages():

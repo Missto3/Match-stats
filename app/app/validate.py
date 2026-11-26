@@ -22,13 +22,13 @@ def nhl(data: dict) -> list[str]:
     for who in ("michal", "marek"):
         side = data.get(who)
         if not isinstance(side, dict):
-            errors.append(f"Missing stats for {who.title()}.")
+            errors.append(f"Missing stats for {PLAYERS[who]}.")
             continue
         if not str(side.get("team", "")).strip():
-            errors.append(f"{who.title()}: team is missing.")
+            errors.append(f"{PLAYERS[who]}: team is missing.")
         for key, kind in NHL_STATS.items():
             v = side.get(key)
-            label = f"{who.title()}: {key}"
+            label = f"{PLAYERS[who]}: {key}"
             if v is None or v == "":
                 errors.append(f"{label} is missing.")
             elif kind == "int" and not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):

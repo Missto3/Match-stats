@@ -5,7 +5,7 @@ Keep this list in sync with PLAYERS at the top of static/app.js.
 import unicodedata
 
 # id -> name shown in the app
-PLAYERS = {"michal": "Michal", "marek": "Marek", "mato": "Maťo", "pali": "Pali"}
+PLAYERS = {"michal": "Mišo", "marek": "Marek", "mato": "Maťo", "pali": "Pali"}
 
 # How a name may be written on the whiteboard, without accents and in lower case.
 # Checked in this order; the first prefix that matches wins.

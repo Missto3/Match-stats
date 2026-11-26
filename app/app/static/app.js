@@ -13,8 +13,8 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = fals
 const EDIT = "/edit/api";
 let canEdit = false;
 
-// Ping-pong players; keep in sync with app/players.py. NHL is only ever Michal vs Marek.
-const PLAYERS = { michal: "Michal", marek: "Marek", mato: "Maťo", pali: "Pali" };
+// Ping-pong players; keep in sync with app/players.py. NHL is only ever Mišo vs Marek.
+const PLAYERS = { michal: "Mišo", marek: "Marek", mato: "Maťo", pali: "Pali" };
 const PLAYER_IDS = Object.keys(PLAYERS);
 // The ping-pong pair on screen: [red, blue].
 let pair = ["michal", "marek"];
@@ -119,7 +119,7 @@ function leader(kind, a, b) {
   return (x > y) !== (kind === "time-low") ? "a" : "b";
 }
 const nhlWon = (g) => g.michal.goals > g.marek.goals;
-const nhlLabel = (g) => `<b>#${g.n}</b> · ${esc(g.michal.team)} ${g.michal.goals}:${g.marek.goals} ${esc(g.marek.team)} · ${nhlWon(g) ? "Michal" : "Marek"} won`;
+const nhlLabel = (g) => `<b>#${g.n}</b> · ${esc(g.michal.team)} ${g.michal.goals}:${g.marek.goals} ${esc(g.marek.team)} · ${nhlWon(g) ? "Mišo" : "Marek"} won`;
 function nhlCard(g) {
   const mi = g.michal, ma = g.marek;
   const end = g.end_type !== "regulation" ? ` · ${g.end_type === "overtime" ? "OT" : "SO"}` : "";
@@ -236,8 +236,11 @@ function ppTable(all) {
   const tb = el("tbody");
   rows.forEach((r, i) => {
     const tr = el("tr");
-    const side = r.id === pair[0] ? "m" : r.id === pair[1] ? "k" : "";
-    const name = el("td", "pl"); name.append(el("span", side ? "who " + side : "", PLAYERS[r.id]));
+    // Every player in their own colour; the pair on screen is also marked with a dot.
+    const name = el("td", "pl");
+    const nm = el("span", "", PLAYERS[r.id]); nm.style.color = `var(--p-${r.id})`;
+    name.append(nm);
+    if (pair.includes(r.id)) { const dot = el("span", "on-screen", "●"); dot.style.color = `var(--p-${r.id})`; dot.title = "On the scoreboard"; name.append(dot); }
     tr.append(el("td", "muted", r.played ? String(i + 1) : "–"), name, el("td", "", String(r.played)), el("td", "", String(r.won)),
       el("td", "", String(r.played - r.won)), el("td", "", r.played ? `${Math.round(r.won / r.played * 100)}%` : "–"),
       el("td", "", `${r.sw}:${r.sl}`), el("td", "", `${r.pw}:${r.pl}`));
@@ -252,16 +255,20 @@ function ppTable(all) {
 
 
 // ---------- insights: form, streaks, comebacks, teams, months ----------
-// Names of the red ("m") and blue ("k") side for the view being drawn: Michal and Marek in NHL,
+// Names of the red ("m") and blue ("k") side for the view being drawn: Mišo and Marek in NHL,
 // the chosen pair in ping-pong. Labels with data-name="m|k" in the page follow them.
-const NAME = { m: "Michal", k: "Marek" };
+const NAME = { m: "Mišo", k: "Marek" };
 function setNames(key) {
-  [NAME.m, NAME.k] = key === "pingpong" ? pair.map((p) => PLAYERS[p]) : ["Michal", "Marek"];
+  [NAME.m, NAME.k] = key === "pingpong" ? pair.map((p) => PLAYERS[p]) : ["Mišo", "Marek"];
   document.querySelectorAll(`#view-${key} [data-name]`).forEach((e) => { e.textContent = NAME[e.dataset.name]; });
   if (key === active) {
     document.querySelectorAll(".board [data-name]").forEach((e) => { e.textContent = NAME[e.dataset.name]; });
     const ids = key === "pingpong" ? pair : ["michal", "marek"];
     ["m", "k"].forEach((side, i) => showFace($("face-" + side), ids[i]));
+    // Every player has their own colour (--p-<id> in style.css); the left and right side take theirs.
+    const root = document.documentElement.style;
+    root.setProperty("--michal", `var(--p-${ids[0]})`);
+    root.setProperty("--marek", `var(--p-${ids[1]})`);
   }
 }
 // Photo from static/players/<id>.jpg; stays hidden when there is none.
@@ -526,7 +533,7 @@ function nhlInsights(games) {
   const outshot = games.filter((g) => nhlBadges(g).includes("Outshot but won"));
   const om = outshot.filter(nhlWon).length;
   const tiles = [
-    tile("Won while outshot", `${om} : ${outshot.length - om}`, outshot.length ? "Fewer shots, still won. Michal : Marek" : "Every winner also had more shots."),
+    tile("Won while outshot", `${om} : ${outshot.length - om}`, outshot.length ? "Fewer shots, still won. Mišo : Marek" : "Every winner also had more shots."),
     tile("Biggest win", (() => { const g = games.reduce((b, x) => Math.abs(x.michal.goals - x.marek.goals) > Math.abs(b.michal.goals - b.marek.goals) ? x : b); return `${Math.max(g.michal.goals, g.marek.goals)}:${Math.min(g.michal.goals, g.marek.goals)}`; })(), "Largest goal difference in one game."),
   ];
   if (paradox && paradox.p < 50) tiles.push(tile("Paradox", `${paradox.p}%`, `${paradox.label} wins only ${paradox.p}% of the time. Quality over quantity.`, "hot"));
@@ -622,7 +629,7 @@ function matchupGrid(games) {
   const marekAxis = el("th", "axis k", "Marek's team →"); marekAxis.colSpan = cols.length;
   axis.append(el("th", ""), marekAxis);
   const htr = el("tr");
-  htr.append(el("th", "axis m", "Michal's team ↓"), ...cols.map((c) => el("th", "team", c)));
+  htr.append(el("th", "axis m", "Mišo's team ↓"), ...cols.map((c) => el("th", "team", c)));
   const th = el("thead"); th.append(axis, htr); t.append(th);
   const tb = el("tbody");
   for (const r of rows) {
@@ -635,7 +642,7 @@ function matchupGrid(games) {
         const mw = gs.filter(nhlWon).length, kw = gs.length - mw;
         td.textContent = `${mw}–${kw}`;
         td.className = mw > kw ? "lead-m" : kw > mw ? "lead-k" : "even";
-        td.title = `Michal as ${r} vs Marek as ${c}: Michal ${mw}, Marek ${kw}`;
+        td.title = `Mišo as ${r} vs Marek as ${c}: Mišo ${mw}, Marek ${kw}`;
       } else td.className = "none";
       tr.append(td);
     }
@@ -657,7 +664,7 @@ function nhlTeams(games) {
   for (const g of games) { const key = `${g.michal.team} vs ${g.marek.team}`; pairs.set(key, (pairs.get(key) || 0) + 1); }
   const top = [...pairs.entries()].sort((a, b) => b[1] - a[1])[0];
   sec.append(subhead("Matchups"));
-  sec.append(el("p", "tile-sub", `Wins in each team pairing, Michal–Marek.${top && top[1] > 1 ? ` Most played: ${top[0]} (${top[1]}×).` : ""}`));
+  sec.append(el("p", "tile-sub", `Wins in each team pairing, Mišo–Marek.${top && top[1] > 1 ? ` Most played: ${top[0]} (${top[1]}×).` : ""}`));
   sec.append(matchupGrid(games));
   return sec;
 }
@@ -822,7 +829,7 @@ const VIEWS = {
     charts(items, range) {
       const shown = range === "all" ? items : items.slice(-range);
       rangeNote("nhl", shown.length, items.length, "games");
-      pairChart("nhl-goals-chart", shown, (g) => [g.michal.goals, g.marek.goals], nhlLabel, (g) => `#${g.n}`, "Goals per game for Michal and Marek");
+      pairChart("nhl-goals-chart", shown, (g) => [g.michal.goals, g.marek.goals], nhlLabel, (g) => `#${g.n}`, "Goals per game for Mišo and Marek");
       const before = items.slice(0, items.length - shown.length);
       leadChart("nhl-lead-chart", shown, nhlWon, nhlLabel, before.filter(nhlWon).length * 2 - before.length);
     },
@@ -919,9 +926,8 @@ function setActive(key) {
   for (const k of Object.keys(VIEWS)) $(VIEWS[k].prefix + "-totals-wrap").hidden = true;
   VIEWS[key].expanded = section[key] === "games";
   renderSubnav();
-  // In ping-pong the names on the scoreboard pick the pair; NHL is always Michal vs Marek.
+  // In ping-pong the names on the scoreboard pick the pair; NHL is always Mišo vs Marek.
   $("name-m").disabled = $("name-k").disabled = key !== "pingpong";
-  $("pair-swap").hidden = key !== "pingpong";
   for (const id of ["name-m", "name-k"]) $(id).title = key === "pingpong" ? "Tap to pick another player" : "";
   for (const k of Object.keys(VIEWS)) {
     $("view-" + k).hidden = k !== key;
@@ -982,12 +988,12 @@ function setPair(a, b) {
   renderView("pingpong");
 }
 function openPicker(side) {
-  const cls = side ? "k" : "m", other = pair[1 - side];
-  $("picker-title").textContent = side ? "Blue player (right)" : "Red player (left)";
+  const other = pair[1 - side];
+  $("picker-title").textContent = side ? "Right player" : "Left player";
   const vs = (id) => VIEWS.pingpong.all.filter((mt) => [mt.player_a, mt.player_b].includes(id) && [mt.player_a, mt.player_b].includes(other)).length;
   $("picker-grid").replaceChildren(...PLAYER_IDS.map((id) => {
-    const b = el("button", "pick" + (id === pair[side] ? " on " + cls : ""));
-    b.type = "button";
+    const b = el("button", "pick" + (id === pair[side] ? " on" : ""));
+    b.type = "button"; b.style.setProperty("--c", `var(--p-${id})`);
     const n = vs(id);
     const sub = id === pair[side] ? "Picked" : id === other ? "Other side · swaps sides" : n ? `${n} ${n === 1 ? "match" : "matches"} vs ${PLAYERS[other]}` : `No matches vs ${PLAYERS[other]} yet`;
     // A face from static/players/<id>.jpg when there is one, otherwise the first letter.
@@ -1009,7 +1015,6 @@ function openPicker(side) {
 }
 $("name-m").addEventListener("click", () => openPicker(0));
 $("name-k").addEventListener("click", () => openPicker(1));
-$("pair-swap").addEventListener("click", () => setPair(pair[1], pair[0]));
 $("picker-close").addEventListener("click", () => picker.close());
 picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); }); // tap outside closes
 window.addEventListener("hashchange", () => setActive(location.hash === "#pingpong" ? "pingpong" : "nhl"));
@@ -1037,7 +1042,7 @@ function nhlFields(g) {
   top.append(field("Date", input("played_on", g.played_on || today(), { type: "date" })), field("Ended in", end));
   fields.append(top);
   const swapRow = el("div", "photo-row");
-  const swap = el("button", "btn small", "Swap Michal ↔ Marek"); swap.type = "button";
+  const swap = el("button", "btn small", "Swap Mišo ↔ Marek"); swap.type = "button";
   swap.addEventListener("click", () => {
     for (const k of ["team", "goals", ...STATS.map((x) => x[0])]) {
       const a = $("michal_" + k), b = $("marek_" + k); [a.value, b.value] = [b.value, a.value];
@@ -1047,7 +1052,7 @@ function nhlFields(g) {
   swapRow.append(el("span", "muted", "Check every number against the photo."), swap);
   fields.append(swapRow);
   const grid = el("div", "stat-grid");
-  grid.append(el("span", ""), el("span", "h m", "Michal"), el("span", "h k", "Marek"));
+  grid.append(el("span", ""), el("span", "h m", "Mišo"), el("span", "h k", "Marek"));
   const rows = [["team", "Team", "text"], ["goals", "Goals", "int"], ...STATS];
   for (const [k, label, kind] of rows) {
     grid.append(el("span", "", label));
@@ -1060,7 +1065,7 @@ function nhlFields(g) {
   markEmpty(fields);
 }
 function nhlFromReading(r) {
-  // Ask which side Michal played; default the left team.
+  // Ask which side Mišo played; default the left team.
   const pick = el("div", "frow");
   const sel = el("select"); sel.id = "michal_side";
   const lo = el("option", "", `${r.left.team || "Left team"} (left)`); lo.value = "left";
@@ -1073,7 +1078,7 @@ function nhlFromReading(r) {
     fields.prepend(pick);
   };
   sel.addEventListener("change", apply);
-  pick.append(field("Michal played as", sel));
+  pick.append(field("Mišo played as", sel));
   apply();
   if (r.end_type === "unknown") showReadError("The photo doesn't say whether it ended in regulation, overtime or a shootout. Check “Ended in”.");
 }

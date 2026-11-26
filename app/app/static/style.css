@@ -5,8 +5,11 @@
   --fg: #14202b;
   --muted: #5b6b7a;
   --line: #d5dee6;
-  --michal: #c8102e;
-  --marek: #1f5fa8;
+  /* Each player's own colour. --michal / --marek are the red (left) and blue (right) side and are
+     pointed at the two players on screen by setNames() in app.js. */
+  --p-michal: #c8102e; --p-marek: #1f5fa8; --p-mato: #1b8a4a; --p-pali: #c26a00;
+  --michal: var(--p-michal);
+  --marek: var(--p-marek);
   --board: #0f1a24;
   --board-fg: #f3f6f9;
   --warn-bg: #fff4d6;
@@ -18,7 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0d151c; --surface: #15212b; --fg: #e6edf3; --muted: #93a4b3; --line: #253542;
-    --michal: #ef4b60; --marek: #4a90ec; --board: #070c11; --board-fg: #f3f6f9;
+    --p-michal: #ef4b60; --p-marek: #4a90ec; --p-mato: #3cc173; --p-pali: #f5a623; --board: #070c11; --board-fg: #f3f6f9;
     --warn-bg: #3a2e10; --warn-fg: #f5d58a; color-scheme: dark;
   }
 }
@@ -35,7 +38,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--bo
 .seg button[aria-pressed="true"] { background: var(--board); color: var(--board-fg); }
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .brand { font: 800 1.5rem var(--display); letter-spacing: .04em; text-transform: uppercase; margin-right: auto; }
-.brand .m { color: var(--michal); } .brand .k { color: var(--marek); }
+.brand .m, .brand .k { color: var(--fg); }
 .cols { display: grid; gap: 32px; }
 .col-main, .col-side, .stack { display: grid; gap: 32px; align-content: start; min-width: 0; }
 @media (min-width: 1000px) {
@@ -102,11 +105,11 @@ footer#footer { color: var(--muted); font-size: .8rem; text-align: center; }
 .more { justify-self: center; }
 .btn.small { padding: 4px 12px; font-size: .82rem; }
 .btn.primary, .add { background: var(--board); color: var(--board-fg); border-color: var(--board); }
-.btn.danger { color: #fff; background: var(--michal); border-color: var(--michal); }
+.btn.danger { color: #fff; background: var(--p-michal); border-color: var(--p-michal); }
 .btn.ghost { background: transparent; }
 .add { font: 700 1rem var(--display); letter-spacing: .08em; text-transform: uppercase; border-radius: 99px; padding: 10px 20px; cursor: pointer; border: 1px solid var(--board); }
-a { color: var(--marek); }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, .hit:focus-visible, label.btn:focus-within { outline: 2px solid var(--marek); outline-offset: 2px; }
+a { color: var(--p-marek); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, .hit:focus-visible, label.btn:focus-within { outline: 2px solid var(--p-marek); outline-offset: 2px; }
 .history { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; font-size: .85rem; }
 .history summary { cursor: pointer; font-weight: 600; }
 .history ol { margin: 8px 0 0; padding-left: 18px; color: var(--muted); display: grid; gap: 4px; }
@@ -234,7 +237,7 @@ button.team-bar[aria-expanded="true"] { background: var(--bg); }
 .subtab { font: 700 .95rem var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px 8px; cursor: pointer; white-space: nowrap; }
 .subtab:hover { color: var(--fg); }
 .subtab[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--fg); }
-.subtab:focus-visible { outline: 2px solid var(--marek); outline-offset: -2px; }
+.subtab:focus-visible { outline: 2px solid var(--p-marek); outline-offset: -2px; }
 .view[data-sec] [data-sec] { display: none; }
 .view[data-sec="overview"] [data-sec~="overview"],
 .view[data-sec="ratings"] [data-sec~="ratings"],
@@ -280,8 +283,6 @@ button.team-bar[aria-expanded="true"] { background: var(--bg); }
 .board button.name:not(:disabled)::after { content: " ▾"; font-size: .55em; vertical-align: .25em; opacity: .7; }
 .board button.name:not(:disabled):hover { background: rgb(255 255 255 / .08); }
 .board button.name:disabled { cursor: default; }
-.swap-sides { background: none; border: 1px solid rgb(255 255 255 / .2); color: var(--board-fg); border-radius: 99px; padding: 2px 12px; margin-top: 8px; font-size: .9rem; cursor: pointer; }
-.swap-sides:hover { background: rgb(255 255 255 / .08); }
 #picker { width: min(420px, calc(100vw - 24px)); }
 .picker-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 4px 16px 16px; }
 .pick { display: grid; justify-items: center; gap: 6px; padding: 16px 8px 14px; background: var(--bg); color: var(--fg); border: 2px solid var(--line); border-radius: 12px; cursor: pointer; font: inherit; }
@@ -289,10 +290,7 @@ button.team-bar[aria-expanded="true"] { background: var(--bg); }
 .pick .avatar { position: relative; overflow: hidden; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font: 800 1.6rem var(--display); background: var(--surface); border: 1px solid var(--line); }
 .pick .pick-name { font: 700 1.15rem var(--display); letter-spacing: .05em; text-transform: uppercase; }
 .pick .pick-sub { font-size: .75rem; color: var(--muted); text-align: center; }
-.pick.on.m { border-color: var(--michal); } .pick.on.m .avatar { background: var(--michal); color: #fff; border-color: var(--michal); }
-.pick.on.k { border-color: var(--marek); } .pick.on.k .avatar { background: var(--marek); color: #fff; border-color: var(--marek); }
 .pick .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.pick.on.m .avatar:has(img) { outline: 3px solid var(--michal); outline-offset: 2px; } .pick.on.k .avatar:has(img) { outline: 3px solid var(--marek); outline-offset: 2px; }
 /* player photo next to the name on the scoreboard, only when static/players/<id>.jpg exists */
 .board .who-row { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 @media (min-width: 720px) { .board .who-row { flex-direction: row; gap: 10px; } }
@@ -300,3 +298,20 @@ button.team-bar[aria-expanded="true"] { background: var(--bg); }
 .board .face { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; border: 2px solid; }
 .board .face.m { border-color: var(--michal); } .board .face.k { border-color: var(--marek); }
 @media (min-width: 720px) { .board .face { width: 56px; height: 56px; } }
+.pick .avatar { border: 3px solid var(--c, var(--line)); }
+.pick.on { border-color: var(--c); } .pick.on .avatar { background: var(--c); color: #fff; }
+.standings .on-screen { font-size: .6em; margin-left: 6px; vertical-align: .2em; }
+/* Desktop: each side is one compact block next to the score: name and win % stacked, photo by the score.
+   Phones keep photo, name and win % under each other. */
+@media (min-width: 720px) {
+  .board { padding-block: 22px; }
+  .board > .side { display: grid; align-items: center; column-gap: 18px; row-gap: 2px; }
+  .board > .side .who-row { display: contents; }
+  .board > .side:nth-child(1) { grid-template-areas: "name face" "pct face" "label face"; justify-content: end; justify-items: center; text-align: center; }
+  .board > .side:nth-child(3) { grid-template-areas: "face name" "face pct" "face label"; justify-content: start; justify-items: center; text-align: center; }
+  .board > .side .face { grid-area: face; width: 76px; height: 76px; border-width: 3px; }
+  .board > .side button.name { grid-area: name; padding: 0; line-height: 1; }
+  .board > .side .pct { grid-area: pct; margin: 4px 0 0; line-height: 1; }
+  .board > .side .label { grid-area: label; margin: 0; }
+  .board .score { padding-inline: 12px; }
+}
