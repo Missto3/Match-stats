@@ -1,6 +1,6 @@
 {
-  "name": "Michal vs Marek",
-  "short_name": "M vs M",
+  "name": "Match stats",
+  "short_name": "Match stats",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f1a24",

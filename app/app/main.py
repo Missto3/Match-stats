@@ -63,7 +63,7 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
         yield
         task.cancel()
 
-    app = FastAPI(title="Michal vs Marek", lifespan=lifespan)
+    app = FastAPI(title="Match stats", lifespan=lifespan)
     app.state.db = db
     app.state.settings = s
     app.state.run_cleanup = run_cleanup
