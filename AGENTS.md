@@ -99,7 +99,7 @@ python -m venv .venv
 DEV_USER=michal .venv/bin/uvicorn app.main:app --reload  # http://localhost:8000
 ```
 
-Without Cloudflare Access, `DEV_USER` is stored as "added by". To read photos locally, put `GEMINI_API_KEY=...` in `app/.env`.
+Without Cloudflare Access, `DEV_USER` is stored as "added by". The database keeps the login email; the API shows the player name from `PLAYER_EMAILS` (in `.env`, never in git) or only the part before @, so no email reaches the page. To read photos locally, put `GEMINI_API_KEY=...` in `app/.env`.
 
 Deploying a change: commit, push to `main`, then on the server `git pull && docker compose up -d --build` (see docs/SETUP.md).
 

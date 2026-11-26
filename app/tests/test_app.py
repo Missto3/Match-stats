@@ -83,8 +83,22 @@ def test_nhl_crud_and_history(client):
 
     hist = client.get("/edit/api/history").json()
     assert [h["action"] for h in hist] == ["delete", "update", "create"]
-    assert hist[1]["user"] == "marek@example.com"
+    assert hist[1]["user"] == "marek"  # only the part before @ leaves the server
     assert hist[1]["before"]["michal"]["shots"] == 20 and hist[1]["after"]["michal"]["shots"] == 21
+
+
+def test_login_emails_show_as_player_names(settings, monkeypatch):
+    monkeypatch.setenv("PLAYER_EMAILS", "michal:Miso@Example.com, pali:pali@example.com, nobody:x@example.com")
+    from app.main import Settings
+    with TestClient(create_app(Settings())) as c:
+        miso = {"cf-access-authenticated-user-email": "miso@example.com"}
+        assert c.get("/edit/api/me", headers=miso).json() == {"user": "Mišo", "player": "michal"}
+        c.post("/edit/api/nhl", json=NHL_GAME, headers=miso)
+        c.post("/edit/api/nhl", json=NHL_GAME, headers={"cf-access-authenticated-user-email": "stranger@example.com"})
+        # The public list never carries an email: a known login shows the player, anyone else the part before @.
+        assert [g["created_by"] for g in c.get("/api/nhl").json()] == ["Mišo", "stranger"]
+        assert [h["user"] for h in c.get("/edit/api/history", headers=miso).json()] == ["stranger", "Mišo"]
+        assert c.get("/edit/api/me").json() == {"user": "tester", "player": None}
 
 
 def test_invalid_game_is_refused_with_reasons(client):
@@ -164,7 +178,7 @@ def test_signed_in_person_can_change(public_client):
     who = {"cf-access-authenticated-user-email": "michal@example.com"}
     r = public_client.post("/edit/api/nhl", json=NHL_GAME, headers=who)
     assert r.status_code == 201 and r.json()["created_by"] == "michal@example.com"
-    assert public_client.get("/edit/api/me", headers=who).json() == {"user": "michal@example.com"}
+    assert public_client.get("/edit/api/me", headers=who).json() == {"user": "michal", "player": None}
 
 
 def test_page_links_versioned_assets(client):

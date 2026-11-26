@@ -81,7 +81,7 @@ cp .env.example .env
 nano .env
 ```
 
-V `nano` doplň za `GEMINI_API_KEY=` svoj kľúč (`AIza…`). Ostatné nechaj tak. Ulož cez **Ctrl+O**, **Enter** a zavri cez **Ctrl+X**.
+V `nano` doplň za `GEMINI_API_KEY=` svoj kľúč (`AIza…`) a do `PLAYER_EMAILS=` e-maily, ktorými sa hráči prihlasujú cez Cloudflare (`michal:…@gmail.com,marek:…@gmail.com,pali:…,mato:…`). Vďaka tomu appka pri zápase píše „added by Mišo“ namiesto e-mailu. Ostatné nechaj tak. Ulož cez **Ctrl+O**, **Enter** a zavri cez **Ctrl+X**.
 
 ```sh
 mkdir -p data && chown 1000:1000 data

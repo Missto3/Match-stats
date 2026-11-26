@@ -73,3 +73,4 @@ DEV_USER=michal .venv/Scripts/python -m uvicorn app.main:app --port 8000
 | `GEMINI_MODEL` | Models to try in order, separated by commas. The next one is used when one is busy, missing or out of free quota. |
 | `PHOTO_RETENTION_DAYS` | How long photos are kept. Default 90. |
 | `DEV_USER` | Name stored as "added by" when there is no Cloudflare Access. |
+| `PLAYER_EMAILS` | Which player each Cloudflare login email belongs to, e.g. `michal:a@gmail.com,marek:b@gmail.com`. The app then shows "added by Mišo"; an unknown login shows only the part before @. |

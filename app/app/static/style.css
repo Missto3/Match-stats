@@ -344,3 +344,9 @@ button.team-bar[aria-expanded="true"] { background: var(--bg); }
 #editor .set-row .icon-btn { justify-self: center; }
 #editor .dlg-foot { justify-content: center; }
 .btn .bi { width: 18px; height: 18px; vertical-align: -4px; margin-right: 7px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#logout { width: min(380px, calc(100vw - 24px)); }
+.logout-body { justify-items: center; text-align: center; gap: 6px; }
+.logout-body p { margin: 0; }
+.logout-face { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; border: 3px solid var(--line); margin-bottom: 6px; }
+#logout .dlg-foot { justify-content: center; }
+#logout a.btn { text-decoration: none; }

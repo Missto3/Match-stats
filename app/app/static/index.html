@@ -149,6 +149,22 @@
   </form>
 </dialog>
 
+<dialog id="logout" aria-labelledby="logout-title">
+  <header class="dlg-head">
+    <h2 id="logout-title">Log out</h2>
+    <button type="button" class="icon-btn" id="logout-close" aria-label="Close">×</button>
+  </header>
+  <div class="dlg-body logout-body">
+    <img class="logout-face" id="logout-face" alt="" hidden>
+    <p>Logged in as <b id="logout-user"></b>.</p>
+    <p class="muted">You can still see everything. To add or change games you log in again.</p>
+  </div>
+  <footer class="dlg-foot">
+    <button type="button" class="btn ghost" id="logout-cancel">Stay logged in</button>
+    <a class="btn danger" id="logout-go" href="/cdn-cgi/access/logout">Log out</a>
+  </footer>
+</dialog>
+
 <dialog id="picker" aria-labelledby="picker-title">
   <header class="dlg-head">
     <h2 id="picker-title">Pick a player</h2>

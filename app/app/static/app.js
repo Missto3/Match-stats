@@ -12,7 +12,7 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = fals
 // Reading is public; changes go to /edit, which Cloudflare Access guards with a login.
 const EDIT = "/edit/api";
 let canEdit = false;
-let editorUser = "";
+let editorUser = "", editorPlayer = null;
 
 // Ping-pong players; keep in sync with app/players.py. NHL is only ever Mišo vs Marek.
 const PLAYERS = { michal: "Mišo", marek: "Marek", mato: "Maťo", pali: "Pali" };
@@ -1191,8 +1191,22 @@ $("add").addEventListener("click", () => { if (canEdit) openEditor(active, null)
 // Logged out: the person icon logs in. Logged in: it logs out of Cloudflare Access.
 $("account").addEventListener("click", () => {
   if (!canEdit) location.href = `/edit/login?to=${active}`;
-  else if (confirm(`Log out ${shortUser(editorUser)}?`)) location.href = "/cdn-cgi/access/logout";
+  else openLogout();
 });
+// Log out asks first, in the same kind of window as the rest of the app.
+const logoutDlg = $("logout");
+function openLogout() {
+  const who = shortUser(editorUser);
+  $("logout-user").textContent = who;
+  // The server knows which player the login email belongs to (PLAYER_EMAILS); show their photo.
+  const id = editorPlayer;
+  const face = $("logout-face");
+  if (id) { showFace(face, id); face.style.borderColor = `var(--p-${id})`; } else face.hidden = true;
+  logoutDlg.showModal();
+}
+$("logout-close").addEventListener("click", () => logoutDlg.close());
+$("logout-cancel").addEventListener("click", () => logoutDlg.close());
+logoutDlg.addEventListener("click", (e) => { if (e.target === logoutDlg) logoutDlg.close(); }); // tap outside closes
 $("editor-close").addEventListener("click", () => dlg.close());
 $("editor-cancel").addEventListener("click", () => dlg.close());
 fields.addEventListener("input", (e) => { if (e.target.tagName === "INPUT") e.target.classList.toggle("check", e.target.value.trim() === ""); });
@@ -1254,7 +1268,7 @@ function applyLogin() {
   if (!VIEWS[active].loaded) renderBoard();
 }
 async function checkLogin() {
-  try { editorUser = (await api("GET", `${EDIT}/me`)).user; canEdit = true; } catch { canEdit = false; }
+  try { const me = await api("GET", `${EDIT}/me`); editorUser = me.user; editorPlayer = me.player; canEdit = true; } catch { canEdit = false; }
   applyLogin();
   if (canEdit) loadHistory();
 }

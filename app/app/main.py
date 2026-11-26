@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import gemini, photos, validate
 from .db import DB
+from .players import PLAYERS
 
 log = logging.getLogger("stats")
 STATIC = Path(__file__).parent / "static"
@@ -39,6 +40,12 @@ class Settings:
         self.data_dir = Path(os.environ.get("DATA_DIR", "data"))
         self.photo_days = int(os.environ.get("PHOTO_RETENTION_DAYS", "90"))
         self.dev_user = os.environ.get("DEV_USER", "")
+        # Who is who: PLAYER_EMAILS=michal:someone@gmail.com,marek:other@gmail.com (player id : login email).
+        self.player_emails = {}
+        for pair in os.environ.get("PLAYER_EMAILS", "").split(","):
+            pid, _, email = pair.partition(":")
+            if pid.strip() in PLAYERS and email.strip():
+                self.player_emails[email.strip().lower()] = pid.strip()
 
     @property
     def photo_dir(self) -> Path:
@@ -80,6 +87,21 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
             raise HTTPException(401, "Log in to change anything.")
         return u
 
+    def player_of(u: str | None) -> str | None:
+        """The player id behind a login email (or a bare player id, as DEV_USER uses)."""
+        if not u:
+            return None
+        u = u.strip().lower()
+        return s.player_emails.get(u) or (u if u in PLAYERS else None)
+
+    def shown(u: str | None) -> str | None:
+        """What the app shows for whoever added or changed something: the player's name,
+        otherwise only the part before @, so no email leaves the server."""
+        if not u:
+            return u
+        pid = player_of(u)
+        return PLAYERS[pid] if pid else u.split("@")[0]
+
     def sport_or_404(sport: str):
         if sport not in SPORTS:
             raise HTTPException(404, "Unknown sport.")
@@ -100,7 +122,7 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
     @app.get("/api/{sport}")
     def list_items(sport: str):
         sport_or_404(sport)
-        return db.list(sport)
+        return [{**item, "created_by": shown(item.get("created_by"))} for item in db.list(sport)]
 
     @app.get("/edit/login")
     def login(to: str = ""):
@@ -109,12 +131,14 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
 
     @app.get("/edit/api/me")
     def me_editor(request: Request):
-        return {"user": editor(request)}
+        u = editor(request)
+        pid = player_of(u)
+        return {"user": shown(u), "player": pid}
 
     @app.get("/edit/api/history")
     def history(request: Request, limit: int = 50):
         editor(request)
-        return db.audit(min(max(limit, 1), 500))
+        return [{**r, "user": shown(r.get("user"))} for r in db.audit(min(max(limit, 1), 500))]
 
     @app.post("/edit/api/{sport}", status_code=201)
     def create(sport: str, data: dict, request: Request):
