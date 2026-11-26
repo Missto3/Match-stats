@@ -241,6 +241,7 @@ button.team-bar[aria-expanded="true"] { background: var(--bg); }
 .view[data-sec="teams"] [data-sec~="teams"],
 .view[data-sec="stats"] [data-sec~="stats"],
 .view[data-sec="drama"] [data-sec~="drama"],
+.view[data-sec="table"] [data-sec~="table"],
 .view[data-sec="games"] [data-sec~="games"] { display: grid; }
 .view[data-sec="games"] .col-main { display: none; }
 .view[data-sec="games"] .col-side .list { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; }
@@ -271,3 +272,31 @@ button.team-bar[aria-expanded="true"] { background: var(--bg); }
   .recent-detail { grid-column: 2 / 4; grid-row: 2; }
 }
 .sheet.flash { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+.standings th, .standings td { text-align: right; padding: 7px 10px; white-space: nowrap; }
+.standings .pl { text-align: left; font-weight: 600; width: 100%; }
+/* ping-pong: tap a name on the scoreboard to pick the player */
+.board button.name { background: none; border: 0; border-radius: 8px; padding: 2px 8px; margin: 0 auto; display: block; cursor: pointer; }
+.board button.name:not(:disabled)::after { content: " ▾"; font-size: .55em; vertical-align: .25em; opacity: .7; }
+.board button.name:not(:disabled):hover { background: rgb(255 255 255 / .08); }
+.board button.name:disabled { cursor: default; }
+.swap-sides { background: none; border: 1px solid rgb(255 255 255 / .2); color: var(--board-fg); border-radius: 99px; padding: 2px 12px; margin-top: 8px; font-size: .9rem; cursor: pointer; }
+.swap-sides:hover { background: rgb(255 255 255 / .08); }
+#picker { width: min(420px, calc(100vw - 24px)); }
+.picker-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 4px 16px 16px; }
+.pick { display: grid; justify-items: center; gap: 6px; padding: 16px 8px 14px; background: var(--bg); color: var(--fg); border: 2px solid var(--line); border-radius: 12px; cursor: pointer; font: inherit; }
+.pick:hover { border-color: var(--muted); }
+.pick .avatar { position: relative; overflow: hidden; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font: 800 1.6rem var(--display); background: var(--surface); border: 1px solid var(--line); }
+.pick .pick-name { font: 700 1.15rem var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.pick .pick-sub { font-size: .75rem; color: var(--muted); text-align: center; }
+.pick.on.m { border-color: var(--michal); } .pick.on.m .avatar { background: var(--michal); color: #fff; border-color: var(--michal); }
+.pick.on.k { border-color: var(--marek); } .pick.on.k .avatar { background: var(--marek); color: #fff; border-color: var(--marek); }
+.pick .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pick.on.m .avatar:has(img) { outline: 3px solid var(--michal); outline-offset: 2px; } .pick.on.k .avatar:has(img) { outline: 3px solid var(--marek); outline-offset: 2px; }
+/* player photo next to the name on the scoreboard, only when static/players/<id>.jpg exists */
+.board .who-row { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+@media (min-width: 720px) { .board .who-row { flex-direction: row; gap: 10px; } }
+.board .who-row button.name { margin: 0; }
+.board .face { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; border: 2px solid; }
+.board .face.m { border-color: var(--michal); } .board .face.k { border-color: var(--marek); }
+@media (min-width: 720px) { .board .face { width: 56px; height: 56px; } }

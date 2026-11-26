@@ -40,7 +40,7 @@ def import_pingpong(db: DB, path: Path, user: str = "import") -> int:
     for r in rows:
         if cur is None:
             serve = (r["first_serve"] or "").strip().lower() or None
-            cur = {"played_on": r["date"], "first_serve": serve, "sets": [], "photo": None}
+            cur = {"played_on": r["date"], "player_a": "michal", "player_b": "marek", "first_serve": serve, "sets": [], "photo": None}
             wins = [0, 0]
             matches.append(cur)
         m, k = int(r["michal_points"]), int(r["marek_points"])

@@ -5,9 +5,10 @@ person checks every value in the form before saving.
 """
 import base64
 import json
-import unicodedata
 
 import httpx
+
+from .players import who
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -81,7 +82,7 @@ PP_SCHEMA = {
 }
 PP_PROMPT = """This photo shows a handwritten table tennis score sheet, usually on a whiteboard.
 There are two columns, each headed by a player's name. Each row below is one set: the points of the left player and the right player.
-- left_name / right_name: the names written at the top of the columns, as written.
+- left_name / right_name: the names written at the top of the columns, as written. The players are usually Mišo (Michal), Marek, Maťo and Pali.
 - sets: one entry per row, top to bottom, with the left column's number and the right column's number.
 - star_side: a star or asterisk (*) next to one column marks the player who served first. Say which side it is on, or "none".
 If you cannot read a number with certainty, return null for it. Never estimate a number.
@@ -147,18 +148,6 @@ def read_nhl(api_key: str, model: str, image: bytes, mime: str, client=None) -> 
     return {"end_type": raw.get("end_type"), "left": raw.get("left") or {}, "right": raw.get("right") or {}}
 
 
-def who(name: str | None) -> str | None:
-    """Matches a handwritten name to michal or marek ("Mišo", "Michal", "Marek")."""
-    if not name:
-        return None
-    n = "".join(c for c in unicodedata.normalize("NFD", name) if unicodedata.category(c) != "Mn").lower().strip()
-    if n.startswith("mar"):
-        return "marek"
-    if n.startswith("mi"):
-        return "michal"
-    return None
-
-
 def read_pingpong(api_key: str, model: str, image: bytes, mime: str, client=None) -> dict:
     raw = _call(api_key, model, image, mime, PP_PROMPT, PP_SCHEMA, client)
     if not raw.get("is_score_sheet", True):
@@ -167,18 +156,18 @@ def read_pingpong(api_key: str, model: str, image: bytes, mime: str, client=None
 
 
 def pingpong_from_raw(raw: dict) -> dict:
-    left, right = who(raw.get("left_name")), who(raw.get("right_name"))
-    # Michal's points go first. If the names can't be matched, assume left is Michal and say so.
-    swap = left == "marek" or right == "michal"
-    names_known = {left, right} == {"michal", "marek"} or (left is not None) != (right is not None)
-    sets = [[s.get("right"), s.get("left")] if swap else [s.get("left"), s.get("right")] for s in raw.get("sets") or []]
+    # Points stay in whiteboard order: the left column is player_a, the right column player_b.
+    a, b = who(raw.get("left_name")), who(raw.get("right_name"))
+    if a == b:
+        a = b = None
     star = raw.get("star_side")
-    first_serve = None
-    if star in ("left", "right"):
-        first_serve = ("marek" if star == "left" else "michal") if swap else ("michal" if star == "left" else "marek")
+    star = star if star in ("left", "right") else None
     return {
-        "sets": sets,
-        "first_serve": first_serve,
+        "player_a": a,
+        "player_b": b,
+        "sets": [[s.get("left"), s.get("right")] for s in raw.get("sets") or []],
+        "first_serve": a if star == "left" else b if star == "right" else None,
+        "star_side": star,
         "names": [raw.get("left_name"), raw.get("right_name")],
-        "names_matched": names_known,
+        "names_matched": a is not None and b is not None,
     }

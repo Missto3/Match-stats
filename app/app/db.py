@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS nhl_games (
 CREATE TABLE IF NOT EXISTS pp_matches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     played_on TEXT NOT NULL,
+    player_a TEXT,
+    player_b TEXT,
     first_serve TEXT,
     sets TEXT NOT NULL,
     photo TEXT,
@@ -44,7 +46,7 @@ TABLES = {"nhl": "nhl_games", "pingpong": "pp_matches"}
 JSON_FIELDS = {"nhl": ("michal", "marek"), "pingpong": ("sets",)}
 FIELDS = {
     "nhl": ("played_on", "end_type", "michal", "marek", "photo"),
-    "pingpong": ("played_on", "first_serve", "sets", "photo"),
+    "pingpong": ("played_on", "player_a", "player_b", "first_serve", "sets", "photo"),
 }
 
 
@@ -58,7 +60,17 @@ class DB:
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        self._add_pingpong_players()
         self.conn.commit()
+
+    def _add_pingpong_players(self):
+        # Before more players joined, every ping-pong match was Michal (first points) vs Marek.
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(pp_matches)")}
+        for col in ("player_a", "player_b"):
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE pp_matches ADD COLUMN {col} TEXT")
+        self.conn.execute("UPDATE pp_matches SET player_a = 'michal' WHERE player_a IS NULL")
+        self.conn.execute("UPDATE pp_matches SET player_b = 'marek' WHERE player_b IS NULL")
 
     def _row(self, sport: str, row: sqlite3.Row | None) -> dict | None:
         if row is None:

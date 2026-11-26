@@ -23,7 +23,8 @@ app/
   app/main.py        FastAPI app: routes, settings, daily photo cleanup
   app/db.py          SQLite tables nhl_games, pp_matches, audit (every create/update/delete)
   app/validate.py    rules checked before saving (also for hand-typed data)
-  app/gemini.py      prompts + JSON schemas sent to Gemini, name matching, model fallback
+  app/players.py     ping-pong players and how their names are written on the whiteboard
+  app/gemini.py      prompts + JSON schemas sent to Gemini, model fallback
   app/photos.py      photo save, name check, deletion after PHOTO_RETENTION_DAYS
   app/importer.py    one-off import of the early CSV files
   app/cli.py         python -m app.cli import-csv <matches.csv> <pingpong.csv>
@@ -40,16 +41,18 @@ matches.csv, pingpong.csv, nhl-tracker.html   leftovers from the first version (
 `team` (abbreviation, e.g. WSH), `goals`, `shots`, `hits`, `faceoffs`, `shg` (integers), `toa`, `pim`, `ppMin` (text `mm:ss`), `passing` (number, percent), `pp` (text `goals/opportunities`, e.g. `1/2`).
 There is no tie; one side always has more goals.
 
-**Ping-pong match** (`pp_matches`): `played_on`, `first_serve` (`michal` | `marek` | null), `sets` as a JSON list of `[michal_points, marek_points]`.
+**Ping-pong match** (`pp_matches`): `played_on`, `player_a`, `player_b` (two different player ids), `first_serve` (`player_a` | `player_b` | null), `sets` as a JSON list of `[player_a_points, player_b_points]`.
 
+- Ping-pong players are listed in `app/players.py` (`michal`, `marek`, `mato` = Maťo, `pali`) and again in `PLAYERS` at the top of `app.js`; a test checks both agree. Adding a player: add them to both lists and an alias in `ALIASES`. NHL stays Michal vs Marek only.
+- Everyone plays everyone. `player_a` is the left column on the whiteboard, `player_b` the right one. Matches saved before more players joined were moved to `michal` / `marek` on startup (`DB._add_pingpong_players`).
 - A set goes to 11 and must be won by 2 (11:9, 12:10, 13:11 …).
 - A match is first to 3 sets. A match with fewer than 3 wins for both is "in progress".
 - The serve swaps every set: set 1 is served by `first_serve`, set 2 by the other player, and so on.
-- On the whiteboard the columns are headed by names ("MAREK", "MIŠO" = Michal). A `*` next to a column marks who served first in set 1.
+- On the whiteboard the columns are headed by names ("MAREK", "MIŠO" = Michal, "MAŤO", "PALI"). A `*` next to a column marks who served first in set 1. `players.who()` maps a written name to an id; an unknown name leaves the column empty and the form asks who played.
 
 **Audit** (`audit`): who (`Cf-Access-Authenticated-User-Email` header), when, what, and the full row before and after.
 
-Both players are always in the same order everywhere: Michal first (red), Marek second (blue).
+Both players are always in the same order everywhere: Michal first (red), Marek second (blue). In ping-pong the pair picker above the scoreboard chooses who is red (left) and blue (right); the page shows only that pair's matches, turned so the red player's points come first (`ppPair()` in app.js), plus a Table section with everyone.
 
 ## API
 
@@ -72,9 +75,10 @@ Validation errors return 422 with `{"detail": {"errors": [plain-English messages
 
 - Top bar: brand, sport tabs (NHL / Ping-pong, also `#nhl` / `#pingpong` in the URL), add button.
 - Scoreboard with series score, win % and a red/blue split bar. "Season stats ▾" opens the totals table.
-- Section menu per sport. NHL: Overview, Ratings, Teams, Stats, Games. Ping-pong: Overview, Drama, Stats, Matches. Sections are tagged with `data-sec` and CSS shows only the chosen one.
+- Section menu per sport. NHL: Overview, Ratings, Teams, Stats, Games. Ping-pong: Overview, Table, Drama, Stats, Matches. Sections are tagged with `data-sec` and CSS shows only the chosen one.
 - Overview: Form (last 5/10/30/all), recent results as compact rows, trend charts (last 10 / all).
 - NHL ratings are an EA-style 40–99 score per player, computed in `nhlRatings()` in app.js. Weights and ranges are guesses; the owner may ask to tune them.
+- Ping-pong pair: tap a name on the scoreboard to pick a player from cards; ⇄ under the score swaps sides. Player faces come from `static/players/<id>.jpg` (git-ignored, copied to the server by hand) and show next to the names and on the cards; without one the card shows the first letter.
 - Spacing scale: 32px between sections, 12px inside a section, 8px inside a component. Colours are CSS variables in `style.css`, with a dark theme.
 
 ## Gemini

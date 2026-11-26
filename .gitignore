@@ -5,3 +5,5 @@ app/data/
 __pycache__/
 .pytest_cache/
 *.pyc
+# Player faces: people photos stay out of the public repo; copy them to the server by hand.
+app/app/static/players/*.jpg

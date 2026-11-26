@@ -48,12 +48,21 @@ def test_set_scores():
 
 
 def test_pingpong_match_rules():
-    ok = {"played_on": "2026-11-17", "first_serve": "marek", "sets": [[11, 8], [11, 9], [7, 11], [10, 12], [4, 11]]}
+    ok = {"played_on": "2026-11-17", "player_a": "michal", "player_b": "marek", "first_serve": "marek", "sets": [[11, 8], [11, 9], [7, 11], [10, 12], [4, 11]]}
     assert validate.pingpong(ok) == []
     too_many = dict(ok, sets=[[5, 11], [7, 11], [9, 11], [11, 3]])
     assert any("already over" in e for e in validate.pingpong(too_many))
     assert validate.pingpong(dict(ok, sets=[])) == ["Add at least one set."]
     assert any("not a finished set" in e for e in validate.pingpong(dict(ok, sets=[[11, 10]])))
+
+
+def test_pingpong_players_must_be_two_known_people():
+    ok = {"played_on": "2026-11-17", "player_a": "mato", "player_b": "pali", "first_serve": "pali", "sets": [[11, 8]]}
+    assert validate.pingpong(ok) == []
+    assert validate.pingpong(dict(ok, player_b="mato", first_serve=None)) == ["Pick two different players."]
+    assert validate.pingpong(dict(ok, player_a="peter")) == ["Pick both players."]
+    assert validate.pingpong(dict(ok, player_a=None)) == ["Pick both players."]
+    assert validate.pingpong(dict(ok, first_serve="michal")) == ["First serve must be Maťo or Pali."]
 
 
 # ---------- API: create, edit, delete, history ----------
@@ -88,12 +97,30 @@ def test_invalid_game_is_refused_with_reasons(client):
 
 
 def test_pingpong_crud(client):
-    m = {"played_on": "2026-11-17", "first_serve": "marek", "sets": [[5, 11], [7, 11], [9, 11]], "photo": None}
+    m = {"played_on": "2026-11-17", "player_a": "michal", "player_b": "marek", "first_serve": "marek", "sets": [[5, 11], [7, 11], [9, 11]], "photo": None}
     created = client.post("/edit/api/pingpong", json=m).json()
     assert created["sets"] == [[5, 11], [7, 11], [9, 11]]
     m2 = dict(m, sets=[[5, 11], [7, 11], [11, 9], [9, 11]])
     assert client.put(f"/edit/api/pingpong/{created['id']}", json=m2).json()["sets"][2] == [11, 9]
     assert client.put("/edit/api/pingpong/999", json=m2).status_code == 404
+    other = client.post("/edit/api/pingpong", json=dict(m, player_a="pali", player_b="mato", first_serve="pali")).json()
+    assert (other["player_a"], other["player_b"], other["first_serve"]) == ("pali", "mato", "pali")
+    assert client.post("/edit/api/pingpong", json=dict(m, player_b="michal")).status_code == 422
+
+
+def test_old_pingpong_matches_become_michal_vs_marek(tmp_path):
+    # A database from before player_a/player_b existed.
+    import sqlite3
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE pp_matches (id INTEGER PRIMARY KEY AUTOINCREMENT, played_on TEXT NOT NULL, first_serve TEXT, sets TEXT NOT NULL, photo TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+    con.execute("INSERT INTO pp_matches (played_on, first_serve, sets, created_at, updated_at) VALUES ('2026-11-01', 'marek', '[[11, 3]]', 'x', 'x')")
+    con.commit(); con.close()
+    m = DB(path).list("pingpong")[0]
+    assert (m["player_a"], m["player_b"], m["sets"]) == ("michal", "marek", [[11, 3]])
+    assert validate.pingpong(m) == []
+    DB(path)  # opening again changes nothing
+    assert DB(path).list("pingpong")[0]["player_a"] == "michal"
 
 
 def test_unknown_sport_404(client):
@@ -205,14 +232,33 @@ def test_pingpong_reading_maps_names_and_star():
     raw = {"is_score_sheet": True, "left_name": "MAREK", "right_name": "MIŠO", "star_side": "left",
            "sets": [{"left": 11, "right": 5}, {"left": 11, "right": 7}, {"left": 11, "right": None}]}
     out = gemini.read_pingpong("k", "m", b"img", "image/jpeg", fake_gemini(raw))
-    assert out["sets"] == [[5, 11], [7, 11], [None, 11]]  # Michal first; unreadable stays empty
+    assert (out["player_a"], out["player_b"]) == ("marek", "michal")  # whiteboard order kept
+    assert out["sets"] == [[11, 5], [11, 7], [11, None]]  # unreadable stays empty
     assert out["first_serve"] == "marek"
     assert out["names_matched"]
+
+
+def test_pingpong_reading_new_players():
+    raw = {"is_score_sheet": True, "left_name": "Pali", "right_name": "MAŤO", "star_side": "right", "sets": [{"left": 11, "right": 9}]}
+    out = gemini.pingpong_from_raw(raw)
+    assert (out["player_a"], out["player_b"], out["first_serve"], out["names_matched"]) == ("pali", "mato", "mato", True)
+    unknown = gemini.pingpong_from_raw(dict(raw, left_name="Peter"))
+    assert unknown["player_a"] is None and unknown["first_serve"] == "mato" and not unknown["names_matched"]
 
 
 def test_name_matching():
     assert gemini.who("Mišo") == "michal" and gemini.who("Michal") == "michal"
     assert gemini.who("Marek") == "marek" and gemini.who("Peter") is None
+    assert gemini.who("Maťo") == "mato" and gemini.who("MATO") == "mato" and gemini.who("Matej") == "mato"
+    assert gemini.who("Pali") == "pali" and gemini.who("PALO") == "pali" and gemini.who("Pavol") == "pali"
+
+
+def test_app_js_knows_every_player():
+    from app.players import PLAYERS
+    js = (ROOT / "app" / "app" / "static" / "app.js").read_text(encoding="utf-8")
+    line = next(l for l in js.splitlines() if l.startswith("const PLAYERS"))
+    for pid, name in PLAYERS.items():
+        assert f'{pid}: "{name}"' in line
 
 
 def test_gemini_errors_become_plain_messages():

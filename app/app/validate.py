@@ -1,6 +1,8 @@
 """Checks a submitted game or match before it is saved. Returns a list of problems in plain words."""
 import re
 
+from .players import PLAYERS
+
 NHL_STATS = {
     "goals": "int", "shots": "int", "hits": "int", "toa": "time", "passing": "pct",
     "faceoffs": "int", "pim": "time", "pp": "pp", "ppMin": "time", "shg": "int",
@@ -56,8 +58,13 @@ def pingpong(data: dict) -> list[str]:
     errors = []
     if not DATE_RE.match(str(data.get("played_on", ""))):
         errors.append("Date must look like 2026-11-17.")
-    if data.get("first_serve") not in ("michal", "marek", None):
-        errors.append("First serve must be Michal or Marek.")
+    a, b = data.get("player_a"), data.get("player_b")
+    if a not in PLAYERS or b not in PLAYERS:
+        errors.append("Pick both players.")
+    elif a == b:
+        errors.append("Pick two different players.")
+    elif data.get("first_serve") not in (a, b, None):
+        errors.append(f"First serve must be {PLAYERS[a]} or {PLAYERS[b]}.")
     sets = data.get("sets")
     if not isinstance(sets, list) or not sets:
         return errors + ["Add at least one set."]

@@ -13,6 +13,16 @@ function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = fals
 const EDIT = "/edit/api";
 let canEdit = false;
 
+// Ping-pong players; keep in sync with app/players.py. NHL is only ever Michal vs Marek.
+const PLAYERS = { michal: "Michal", marek: "Marek", mato: "Maťo", pali: "Pali" };
+const PLAYER_IDS = Object.keys(PLAYERS);
+// The ping-pong pair on screen: [red, blue].
+let pair = ["michal", "marek"];
+try {
+  const p = JSON.parse(localStorage.getItem("pair") || "null");
+  if (Array.isArray(p) && p.length === 2 && p[0] !== p[1] && p.every((x) => x in PLAYERS)) pair = p;
+} catch { /* storage off */ }
+
 async function api(method, url, body) {
   // "manual": when the Access login is missing or expired, Cloudflare answers with a redirect to its login page.
   const opts = { method, headers: {}, redirect: "manual" };
@@ -41,7 +51,7 @@ function row(label, a, b, lead) {
 }
 function head(table) {
   const tr = el("tr");
-  tr.append(el("th", "l", "Michal"), el("th", "", ""), el("th", "r", "Marek"));
+  tr.append(el("th", "l", NAME.m), el("th", "", ""), el("th", "r", NAME.k));
   const thead = el("thead"); thead.append(tr); table.append(thead);
 }
 const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.round(s % 60)).padStart(2, "0")}`;
@@ -57,7 +67,8 @@ function sheet(headEl, tbody, item, sport) {
   if (sport === "pingpong" && item.first_serve) foot.append(el("span", "muted", "● served first"));
   if (item.photo) { const a = el("a", "", "Photo"); a.href = `/photos/${item.photo}`; a.target = "_blank"; a.rel = "noopener"; foot.append(a); }
   if (canEdit) {
-    const edit = el("button", "btn small", "Edit"); edit.type = "button"; edit.addEventListener("click", () => openEditor(sport, item));
+    // Ping-pong cards show the match turned to the pair on screen; edit the match as it was saved.
+    const edit = el("button", "btn small", "Edit"); edit.type = "button"; edit.addEventListener("click", () => openEditor(sport, item.raw || item));
     const del = el("button", "btn small", "Delete"); del.type = "button";
     del.addEventListener("click", () => confirmDelete(foot, sport, item));
     foot.append(edit, del);
@@ -83,7 +94,7 @@ function headBlock(result, metaText, winner, badges) {
   const left = el("div"); left.append(el("span", "res", result));
   const right = el("div", "meta");
   right.append(el("span", "", metaText + " "));
-  if (winner) right.append(el("span", "chip " + winner, (winner === "m" ? "Michal" : "Marek") + " won"));
+  if (winner) right.append(el("span", "chip " + winner, NAME[winner] + " won"));
   h.append(left, right);
   if (badges && badges.length) {
     const b = el("div", "badges");
@@ -144,12 +155,20 @@ function nhlBoard(games) {
 }
 
 // ---------- Ping-pong ----------
-// A match: {sets: [[michal, marek], ...], first_serve}. First to 3 sets wins; the serve swaps every set.
+// A saved match: {player_a, player_b, sets: [[a, b], ...], first_serve}. First to 3 sets wins; the serve swaps every set.
+// On screen a match is turned to the chosen pair (see ppPair): sets[i][0] is always the red player ("m"),
+// sets[i][1] the blue one ("k"); mt.a / mt.b are their ids and mt.raw the match as saved.
 const TARGET = 3;
 function ppWins(mt) { return mt.sets.reduce((w, [m, k]) => (m > k ? w[0]++ : w[1]++, w), [0, 0]); }
 function ppWinner(mt) { const [a, b] = ppWins(mt); return a >= TARGET ? "m" : b >= TARGET ? "k" : null; }
-const serverOf = (mt, i) => !mt.first_serve ? null : ((i % 2 === 0) === (mt.first_serve === "michal") ? "Michal" : "Marek");
-const matchLabel = (mt) => { const [a, b] = ppWins(mt); return `<b>Match #${mt.n}</b> · ${esc(mt.played_on)} · sets ${a}:${b} · ${ppWinner(mt) === "m" ? "Michal" : "Marek"} won`; };
+const serverOf = (mt, i) => !mt.first_serve ? null : ((i % 2 === 0) === (mt.first_serve === mt.a) ? "m" : "k");
+const matchLabel = (mt) => { const [a, b] = ppWins(mt); return `<b>Match #${mt.n}</b> · ${esc(mt.played_on)} · sets ${a}:${b} · ${PLAYERS[ppWinner(mt) === "m" ? mt.a : mt.b]} won`; };
+function ppPair(all) {
+  const [L, R] = pair;
+  return all
+    .filter((mt) => (mt.player_a === L && mt.player_b === R) || (mt.player_a === R && mt.player_b === L))
+    .map((mt, i) => ({ ...mt, raw: mt, n: i + 1, a: L, b: R, sets: mt.player_a === L ? mt.sets : mt.sets.map(([x, y]) => [y, x]) }));
+}
 function ppCard(mt) {
   const [a, b] = ppWins(mt), w = ppWinner(mt);
   const tb = el("tbody");
@@ -157,10 +176,10 @@ function ppCard(mt) {
     const srv = serverOf(mt, i);
     const tr = row(`Set ${i + 1}`, String(m), String(k), m === k ? null : (m > k ? "a" : "b"));
     if (srv) {
-      // Dot on the inner side of the server's score: after Michal's (left-aligned), before Marek's (right-aligned),
-      // so neither the scores nor the set labels move.
-      const ball = el("span", "serve " + (srv === "Michal" ? "m" : "k"), "●"); ball.title = `${srv} served first`; ball.setAttribute("aria-label", `${srv} served first`);
-      if (srv === "Michal") tr.children[0].append(ball); else tr.children[2].prepend(ball);
+      // Dot on the inner side of the server's score: after the left score (left-aligned), before the right one
+      // (right-aligned), so neither the scores nor the set labels move.
+      const ball = el("span", "serve " + srv, "●"); ball.title = `${NAME[srv]} served first`; ball.setAttribute("aria-label", `${NAME[srv]} served first`);
+      if (srv === "m") tr.children[0].append(ball); else tr.children[2].prepend(ball);
     }
     tb.append(tr);
   });
@@ -182,7 +201,7 @@ function ppTotals(matches) {
   let ms = 0, mw = 0, ks = 0, kw = 0;
   for (const mt of matches) mt.sets.forEach(([m, k], i) => {
     const srv = serverOf(mt, i);
-    if (srv === "Michal") { ms++; if (m > k) mw++; } else if (srv === "Marek") { ks++; if (k > m) kw++; }
+    if (srv === "m") { ms++; if (m > k) mw++; } else if (srv === "k") { ks++; if (k > m) kw++; }
   });
   tb.append(row("Sets won when serving first", `${mw} of ${ms}`, `${kw} of ${ks}`, null));
   t.append(tb);
@@ -194,10 +213,66 @@ function ppBoard(matches) {
   const sm = sets.filter(([a, b]) => a > b).length;
   return { a: m, b: done.length - m, sub: `sets ${sm} : ${sets.length - sm}` };
 }
+// Everyone against everyone: one row per player from all saved matches.
+function ppTable(all) {
+  const rows = PLAYER_IDS.map((id) => ({ id, played: 0, won: 0, sw: 0, sl: 0, pw: 0, pl: 0 }));
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  for (const mt of all) {
+    const A = by[mt.player_a], B = by[mt.player_b];
+    if (!A || !B) continue;
+    for (const [x, y] of mt.sets) {
+      A.pw += x; A.pl += y; B.pw += y; B.pl += x;
+      if (x > y) { A.sw++; B.sl++; } else { B.sw++; A.sl++; }
+    }
+    const w = ppWinner(mt); if (!w) continue;
+    A.played++; B.played++; (w === "m" ? A : B).won++;
+  }
+  const pct = (r) => r.played ? r.won / r.played : -1;
+  rows.sort((x, y) => pct(y) - pct(x) || y.won - x.won || (y.sw - y.sl) - (x.sw - x.sl) || x.id.localeCompare(y.id));
+  const t = el("table", "standings");
+  const hr = el("tr");
+  for (const [txt, cls] of [["#", ""], ["Player", "pl"], ["Matches", ""], ["Won", ""], ["Lost", ""], ["Win %", ""], ["Sets", ""], ["Points", ""]]) hr.append(el("th", cls, txt));
+  const thead = el("thead"); thead.append(hr); t.append(thead);
+  const tb = el("tbody");
+  rows.forEach((r, i) => {
+    const tr = el("tr");
+    const side = r.id === pair[0] ? "m" : r.id === pair[1] ? "k" : "";
+    const name = el("td", "pl"); name.append(el("span", side ? "who " + side : "", PLAYERS[r.id]));
+    tr.append(el("td", "muted", r.played ? String(i + 1) : "–"), name, el("td", "", String(r.played)), el("td", "", String(r.won)),
+      el("td", "", String(r.played - r.won)), el("td", "", r.played ? `${Math.round(r.won / r.played * 100)}%` : "–"),
+      el("td", "", `${r.sw}:${r.sl}`), el("td", "", `${r.pw}:${r.pl}`));
+    tb.append(tr);
+  });
+  t.append(tb);
+  const wrap = el("div", "sheet"); wrap.style.overflowX = "auto"; wrap.append(t);
+  const sec = el("section"); sec.dataset.sec = "table";
+  sec.append(el("h2", "", "Table"), el("p", "tile-sub", "Everyone against everyone. Matches count when finished; sets and points count every set played."), wrap);
+  return sec;
+}
 
 
 // ---------- insights: form, streaks, comebacks, teams, months ----------
+// Names of the red ("m") and blue ("k") side for the view being drawn: Michal and Marek in NHL,
+// the chosen pair in ping-pong. Labels with data-name="m|k" in the page follow them.
 const NAME = { m: "Michal", k: "Marek" };
+function setNames(key) {
+  [NAME.m, NAME.k] = key === "pingpong" ? pair.map((p) => PLAYERS[p]) : ["Michal", "Marek"];
+  document.querySelectorAll(`#view-${key} [data-name]`).forEach((e) => { e.textContent = NAME[e.dataset.name]; });
+  if (key === active) {
+    document.querySelectorAll(".board [data-name]").forEach((e) => { e.textContent = NAME[e.dataset.name]; });
+    const ids = key === "pingpong" ? pair : ["michal", "marek"];
+    ["m", "k"].forEach((side, i) => showFace($("face-" + side), ids[i]));
+  }
+}
+// Photo from static/players/<id>.jpg; stays hidden when there is none.
+function showFace(img, id) {
+  const src = `/static/players/${id}.jpg`;
+  if (img.dataset.src === src) return;
+  img.dataset.src = src; img.hidden = true;
+  img.onload = () => { if (img.dataset.src === src) img.hidden = false; };
+  img.onerror = () => { img.hidden = true; };
+  img.src = src;
+}
 function tile(label, big, sub, cls) {
   const t = el("div", "tile" + (cls ? " " + cls : ""));
   t.append(el("div", "tile-label", label));
@@ -216,7 +291,7 @@ function streaks(results) {
 const formRange = { nhl: 10, pingpong: 10 };
 function formDots(results) {
   const box = el("div", "dots");
-  for (const r of results) { const d = el("span", "dot " + r, "M"); d.title = `${NAME[r]} won`; box.append(d); }
+  for (const r of results) { const d = el("span", "dot " + r, NAME[r][0]); d.title = `${NAME[r]} won`; box.append(d); }
   if (!results.length) box.append(el("span", "muted", "–"));
   return box;
 }
@@ -228,7 +303,7 @@ function streakTiles(results) {
   const fire = !s.cur ? "" : s.len >= 3 ? `${NAME[s.cur]} is on fire!` : `${s.len} in a row.`;
   return [
     tile("Current streak", big, fire, s.len >= 3 ? "hot" : ""),
-    tile("Longest streak ever", `${s.best.m} : ${s.best.k}`, "Michal : Marek"),
+    tile("Longest streak ever", `${s.best.m} : ${s.best.k}`, `${NAME.m} : ${NAME.k}`),
   ];
 }
 function formBlock(results, key) {
@@ -241,7 +316,7 @@ function formBlock(results, key) {
     const last = n === "all" ? results : results.slice(-n);
     const m = last.filter((r) => r === "m").length, k = last.length - m;
     const rec = el("div", "form-record");
-    rec.append(el("span", "who m", `Michal ${m}`), el("span", "muted", " – "), el("span", "who k", `${k} Marek`));
+    rec.append(el("span", "who m", `${NAME.m} ${m}`), el("span", "muted", " – "), el("span", "who k", `${k} ${NAME.k}`));
     const pm = last.length ? Math.round(m / last.length * 100) : 0;
     const pct = last.length ? ` · ${pm}% : ${100 - pm}%` : "";
     rec.append(el("span", "muted", pct));
@@ -337,7 +412,7 @@ function monthTable(items, winnerOf) {
     const [y, mo] = key.split("-").map(Number);
     const name = new Date(y, mo - 1, 1).toLocaleString("en", { month: "long", year: "numeric" });
     const lead = c.m === c.k ? null : c.m > c.k ? "a" : "b";
-    tb.append(row(name + (lead ? ` · ${lead === "a" ? "Michal" : "Marek"} wins` : " · tied"), String(c.m), String(c.k), lead));
+    tb.append(row(name + (lead ? ` · ${lead === "a" ? NAME.m : NAME.k} wins` : " · tied"), String(c.m), String(c.k), lead));
   }
   t.append(tb);
   const wrap = el("div", "sheet"); wrap.append(t);
@@ -354,7 +429,7 @@ function insightsBlock(title, tiles, extra, tab) {
 function subhead(text) { return el("h3", "subhead", text); }
 
 // Ping-pong
-function ppTrail(mt) { // set score after each set, from Michal's side
+function ppTrail(mt) { // set score after each set, from the left (red) side
   const out = []; let a = 0, b = 0;
   for (const [m, k] of mt.sets) { m > k ? a++ : b++; out.push([a, b]); }
   return out;
@@ -395,10 +470,10 @@ function ppInsights(matches) {
   const blow = sets.reduce((best, s) => Math.abs(s[0] - s[1]) > Math.abs(best[0] - best[1]) ? s : best, [0, 0]);
   const tiles = [
     tile("Comebacks", `${cb.m} : ${cb.k}`, rev.length ? `Reverse sweeps from 0:2: ${rev.filter((c) => c.winner === "m").length} : ${rev.filter((c) => c.winner === "k").length}` : "Matches won after trailing in sets.", cbs.length ? "hot" : ""),
-    tile("Deciding 5th set", `${f5.m} : ${f5.k}`, fifth.length ? `Nerves of steel: ${f5.m === f5.k ? "nobody yet" : (f5.m > f5.k ? "Michal" : "Marek")}.` : "No five-setters yet."),
+    tile("Deciding 5th set", `${f5.m} : ${f5.k}`, fifth.length ? `Nerves of steel: ${f5.m === f5.k ? "nobody yet" : (f5.m > f5.k ? NAME.m : NAME.k)}.` : "No five-setters yet."),
     tile("Won set 1, won the match", `${Math.round(firstHolds / done.length * 100)}%`, `${firstHolds} of ${done.length} matches.`),
-    tile("Deuce sets (12:10 and up)", `${dm} : ${deuce.length - dm}`, deuce.length ? "Michal : Marek" : "None yet."),
-    tile("Biggest set win", `${Math.max(...blow)}:${Math.min(...blow)}`, blow[0] === blow[1] ? "" : `${blow[0] > blow[1] ? "Michal" : "Marek"} ran away with it.`),
+    tile("Deuce sets (12:10 and up)", `${dm} : ${deuce.length - dm}`, deuce.length ? `${NAME.m} : ${NAME.k}` : "None yet."),
+    tile("Biggest set win", `${Math.max(...blow)}:${Math.min(...blow)}`, blow[0] === blow[1] ? "" : `${blow[0] > blow[1] ? NAME.m : NAME.k} ran away with it.`),
   ];
   const kt = el("table"); head(kt);
   const ktb = el("tbody");
@@ -665,7 +740,7 @@ function leadChart(figId, items, won, label, start = 0) {
   svg.append(s("path", { d: path + `H${W - R}`, fill: "none", stroke: "var(--fg)", "stroke-width": 2, "stroke-linejoin": "round", "pointer-events": "none" }));
   diffs.forEach((v, i) => svg.append(s("circle", { cx: xc(i), cy: y(v), r: 4.5, fill: won(items[i]) ? "var(--michal)" : "var(--marek)", stroke: "var(--surface)", "stroke-width": 2, "pointer-events": "none" })));
   const last = diffs[diffs.length - 1];
-  svg.append(s("text", { x: W - R, y: 12, "text-anchor": "end", style: "fill: var(--fg); font-weight: 600" }, last === 0 ? "Level" : `${last > 0 ? "Michal" : "Marek"} +${Math.abs(last)}`));
+  svg.append(s("text", { x: W - R, y: 12, "text-anchor": "end", style: "fill: var(--fg); font-weight: 600" }, last === 0 ? "Level" : `${last > 0 ? NAME.m : NAME.k} +${Math.abs(last)}`));
   xLabels(svg, items, band, L, H - 6, (it) => `#${it.n}`);
   plot.replaceChildren(svg);
   attachTip(fig, svg, hits, items, W, label);
@@ -716,7 +791,7 @@ function recentBlock(key) {
 // ---------- section menu ----------
 const SECTIONS = {
   nhl: [["overview", "Overview"], ["ratings", "Ratings"], ["teams", "Teams"], ["stats", "Stats"], ["games", "Games"]],
-  pingpong: [["overview", "Overview"], ["drama", "Drama"], ["stats", "Stats"], ["games", "Matches"]],
+  pingpong: [["overview", "Overview"], ["table", "Table"], ["drama", "Drama"], ["stats", "Stats"], ["games", "Matches"]],
 };
 const section = { nhl: "overview", pingpong: "overview" };
 try { Object.assign(section, JSON.parse(localStorage.getItem("sections") || "{}")); } catch { /* storage off */ }
@@ -757,25 +832,30 @@ const VIEWS = {
   },
   pingpong: {
     prefix: "pp", noun: "match", nouns: "matches", boardLabel: "match wins", add: "+ Add ping-pong match",
-    board: ppBoard, totals: ppTotals, card: ppCard, insights: ppInsights,
+    board: ppBoard, totals: ppTotals, card: ppCard,
+    insights: (items) => [...ppInsights(items), ppTable(VIEWS.pingpong.all)],
     charts(items, range) {
       const shown = range === "all" ? items : items.slice(-range);
       rangeNote("pp", shown.length, items.length, "matches");
-      pairChart("pp-points-chart", shown, ppPointsOf, ppPointsLabel, (mt) => `#${mt.n}`, "Points per match for Michal and Marek");
+      pairChart("pp-points-chart", shown, ppPointsOf, ppPointsLabel, (mt) => `#${mt.n}`, `Points per match for ${NAME.m} and ${NAME.k}`);
       const done = shown.filter(ppWinner), fig = $("pp-lead-chart");
       const before = items.slice(0, items.length - shown.length).filter(ppWinner);
       fig.hidden = !done.length;
       if (done.length) leadChart("pp-lead-chart", done, (mt) => ppWinner(mt) === "m", matchLabel, before.filter((mt) => ppWinner(mt) === "m").length * 2 - before.length);
     },
-    empty: "No matches yet. Tap “Add ping-pong match” and take a photo of the score sheet.",
+    empty: () => VIEWS.pingpong.all.length
+      ? `No matches between ${NAME.m} and ${NAME.k} yet. Tap a name on the scoreboard to pick another pair, or check the Table.`
+      : "No matches yet. Tap “Add ping-pong match” and take a photo of the score sheet.",
     footer: "Ping-pong · sets to 11, first to 3 sets wins the match",
-    items: [], expanded: false, loaded: false, range: 10,
+    // all: every saved match; items: only the chosen pair, turned so the red player is on the left.
+    all: [], items: [], expanded: false, loaded: false, range: 10,
   },
 };
 let active = location.hash === "#pingpong" ? "pingpong" : "nhl";
 
 function renderBoard() {
   const v = VIEWS[active];
+  setNames(active);
   const b = v.board(v.items), tot = b.a + b.b;
   $("board-label-m").textContent = $("board-label-k").textContent = v.boardLabel;
   $("series").textContent = v.loaded ? `${b.a} : ${b.b}` : "– : –";
@@ -800,7 +880,13 @@ function renderList(key) {
   more.textContent = v.expanded ? `Show only the last ${SHOW} ${v.nouns}` : `Show ${older} older ${word(older)}`;
 }
 function renderView(key) {
+  drawView(key);
+  // Buttons on the page (form range, chart tips) read NAME later; leave it on the view on screen.
+  if (key !== active) setNames(active);
+}
+function drawView(key) {
   const v = VIEWS[key], p = v.prefix;
+  setNames(key);
   if (key === active) renderBoard();
   const state = $(p + "-state");
   const has = v.items.length > 0;
@@ -809,8 +895,15 @@ function renderView(key) {
   $("board-expand").hidden = key === active && !has;
   if (!has) {
     state.hidden = false;
-    if (v.loaded) state.textContent = v.empty;
+    if (v.loaded) state.textContent = typeof v.empty === "function" ? v.empty() : v.empty;
     $(p + "-list").replaceChildren(); $(p + "-more").hidden = true;
+    if (key === "pingpong" && v.all.length) {
+      // This pair has not played yet, but others have: say so and keep the table.
+      const note = el("section"); note.dataset.sec = "overview drama stats";
+      note.append(el("div", "state", state.textContent));
+      $(p + "-insights").replaceChildren(note, ppTable(v.all));
+      $(p + "-insights").hidden = false;
+    }
     return;
   }
   state.hidden = true;
@@ -826,6 +919,10 @@ function setActive(key) {
   for (const k of Object.keys(VIEWS)) $(VIEWS[k].prefix + "-totals-wrap").hidden = true;
   VIEWS[key].expanded = section[key] === "games";
   renderSubnav();
+  // In ping-pong the names on the scoreboard pick the pair; NHL is always Michal vs Marek.
+  $("name-m").disabled = $("name-k").disabled = key !== "pingpong";
+  $("pair-swap").hidden = key !== "pingpong";
+  for (const id of ["name-m", "name-k"]) $(id).title = key === "pingpong" ? "Tap to pick another player" : "";
   for (const k of Object.keys(VIEWS)) {
     $("view-" + k).hidden = k !== key;
     $("tab-" + k).setAttribute("aria-selected", String(k === key));
@@ -837,7 +934,8 @@ async function load(key) {
   try {
     const items = await api("GET", `/api/${key}`);
     items.forEach((it, i) => { it.n = i + 1; });
-    v.items = items; v.loaded = true;
+    if (key === "pingpong") { v.all = items; v.items = ppPair(items); } else v.items = items;
+    v.loaded = true;
   } catch (e) {
     $(v.prefix + "-state").textContent = `Could not load: ${e.message}`;
     return;
@@ -871,8 +969,49 @@ document.querySelectorAll(".seg").forEach((seg) => seg.addEventListener("click",
   const v = VIEWS[seg.dataset.view];
   v.range = b.dataset.range === "all" ? "all" : Number(b.dataset.range);
   seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  if (seg.dataset.view === active) v.charts(v.items, v.range);
+  if (seg.dataset.view === active) { setNames(active); v.charts(v.items, v.range); }
 }));
+
+// ---------- ping-pong pair picker: tap a name on the scoreboard, pick a player card ----------
+const picker = $("picker");
+function setPair(a, b) {
+  pair = [a, b];
+  try { localStorage.setItem("pair", JSON.stringify(pair)); } catch { /* storage off */ }
+  const v = VIEWS.pingpong;
+  v.items = ppPair(v.all);
+  renderView("pingpong");
+}
+function openPicker(side) {
+  const cls = side ? "k" : "m", other = pair[1 - side];
+  $("picker-title").textContent = side ? "Blue player (right)" : "Red player (left)";
+  const vs = (id) => VIEWS.pingpong.all.filter((mt) => [mt.player_a, mt.player_b].includes(id) && [mt.player_a, mt.player_b].includes(other)).length;
+  $("picker-grid").replaceChildren(...PLAYER_IDS.map((id) => {
+    const b = el("button", "pick" + (id === pair[side] ? " on " + cls : ""));
+    b.type = "button";
+    const n = vs(id);
+    const sub = id === pair[side] ? "Picked" : id === other ? "Other side · swaps sides" : n ? `${n} ${n === 1 ? "match" : "matches"} vs ${PLAYERS[other]}` : `No matches vs ${PLAYERS[other]} yet`;
+    // A face from static/players/<id>.jpg when there is one, otherwise the first letter.
+    const av = el("span", "avatar", PLAYERS[id][0]);
+    const img = el("img"); img.alt = ""; img.src = `/static/players/${id}.jpg`;
+    img.addEventListener("error", () => img.remove());
+    av.append(img);
+    b.append(av, el("span", "pick-name", PLAYERS[id]), el("span", "pick-sub", sub));
+    b.addEventListener("click", () => {
+      picker.close();
+      if (id === pair[side]) return;
+      const next = [...pair]; next[side] = id;
+      if (id === other) next[1 - side] = pair[side]; // picking the other side's player swaps the two
+      setPair(...next);
+    });
+    return b;
+  }));
+  picker.showModal();
+}
+$("name-m").addEventListener("click", () => openPicker(0));
+$("name-k").addEventListener("click", () => openPicker(1));
+$("pair-swap").addEventListener("click", () => setPair(pair[1], pair[0]));
+$("picker-close").addEventListener("click", () => picker.close());
+picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); }); // tap outside closes
 window.addEventListener("hashchange", () => setActive(location.hash === "#pingpong" ? "pingpong" : "nhl"));
 for (const key of Object.keys(VIEWS)) $(VIEWS[key].prefix + "-more").addEventListener("click", () => { VIEWS[key].expanded = !VIEWS[key].expanded; renderList(key); });
 
@@ -948,39 +1087,63 @@ function nhlCollect() {
   return { played_on: $("played_on").value, end_type: $("end_type").value, michal: side("michal"), marek: side("marek") };
 }
 
-function setRow(i, m, k) {
+// The ping-pong form follows the whiteboard: a left column (player_a) and a right column (player_b).
+// While the form is open, who served first is kept as a column ("a" / "b") so it stays put when names change.
+function setRow(i, m, k, names) {
   const r = el("div", "set-row data");
   r.append(el("span", "muted", `Set ${i + 1}`),
-    input(`set_m_${i}`, m, { inputmode: "numeric", "aria-label": `Set ${i + 1} Michal` }),
-    input(`set_k_${i}`, k, { inputmode: "numeric", "aria-label": `Set ${i + 1} Marek` }));
+    input(`set_m_${i}`, m, { inputmode: "numeric", "aria-label": `Set ${i + 1} ${names[0]}` }),
+    input(`set_k_${i}`, k, { inputmode: "numeric", "aria-label": `Set ${i + 1} ${names[1]}` }));
   const rm = el("button", "icon-btn", "×"); rm.type = "button"; rm.setAttribute("aria-label", `Remove set ${i + 1}`);
   rm.addEventListener("click", () => { const sets = ppSetsRaw(); sets.splice(i, 1); ppFields({ ...ppCollectBase(), sets }); });
   r.append(rm);
   return r;
 }
 function ppSetsRaw() { return [...fields.querySelectorAll(".set-row.data")].map((_, i) => [$(`set_m_${i}`).value, $(`set_k_${i}`).value]); }
-function ppCollectBase() { return { played_on: $("played_on").value, first_serve: $("first_serve").value || null }; }
+function ppCollectBase() { return { played_on: $("played_on").value, player_a: $("player_a").value, player_b: $("player_b").value, serve: $("first_serve").value }; }
+function playerSelect(id, value) {
+  const s = el("select"); s.id = id;
+  for (const p of PLAYER_IDS) { const o = el("option", "", PLAYERS[p]); o.value = p; s.append(o); }
+  s.value = value; s.dataset.prev = value;
+  return s;
+}
 function ppFields(mt, note) {
+  // Players missing from the match (a new one, or names the photo reader didn't know) come from the pair on screen.
+  let a = mt.player_a || null, b = mt.player_b || null;
+  if (!a) a = [pair[0], pair[1], ...PLAYER_IDS].find((x) => x !== b);
+  if (!b || b === a) b = [pair[1], pair[0], ...PLAYER_IDS].find((x) => x !== a);
+  let serve = mt.serve;
+  if (serve === undefined) serve = mt.first_serve === a ? "a" : mt.first_serve === b ? "b" : mt.star === "left" ? "a" : mt.star === "right" ? "b" : "";
   fields.replaceChildren();
+  const who = el("div", "frow");
+  const pa = playerSelect("player_a", a), pb = playerSelect("player_b", b);
+  for (const [s, other] of [[pa, pb], [pb, pa]]) s.addEventListener("change", () => {
+    if (s.value === other.value) other.value = s.dataset.prev; // same person twice: swap them
+    ppFields({ ...ppCollectBase(), sets: ppSetsRaw() }, note);
+  });
+  who.append(field("Left column", pa), field("Right column", pb));
+  fields.append(who);
   const top = el("div", "frow");
   const fs = el("select"); fs.id = "first_serve";
-  for (const [v, t] of [["", "Not known"], ["michal", "Michal"], ["marek", "Marek"]]) { const o = el("option", "", t); o.value = v; fs.append(o); }
-  fs.value = mt.first_serve || "";
+  for (const [v, t] of [["", "Not known"], ["a", PLAYERS[a]], ["b", PLAYERS[b]]]) { const o = el("option", "", t); o.value = v; fs.append(o); }
+  fs.value = serve;
   top.append(field("Date", input("played_on", mt.played_on || today(), { type: "date" })), field("Served first (set 1)", fs));
   fields.append(top);
   if (note) fields.append(note);
+  const names = [PLAYERS[a], PLAYERS[b]];
   const hdr = el("div", "set-row");
-  hdr.append(el("span", ""), el("span", "h m", "Michal"), el("span", "h k", "Marek"), el("span", ""));
+  hdr.append(el("span", ""), el("span", "h m", names[0]), el("span", "h k", names[1]), el("span", ""));
   fields.append(hdr);
   const sets = mt.sets && mt.sets.length ? mt.sets : [["", ""]];
-  sets.forEach(([m, k], i) => fields.append(setRow(i, m, k)));
+  sets.forEach(([m, k], i) => fields.append(setRow(i, m, k, names)));
   const tools = el("div", "photo-row");
   const add = el("button", "btn small", "+ Add set"); add.type = "button";
-  add.addEventListener("click", () => { const s = ppSetsRaw(); s.push(["", ""]); ppFields({ ...ppCollectBase(), sets: s }); });
-  const swap = el("button", "btn small", "Swap Michal ↔ Marek"); swap.type = "button";
+  add.addEventListener("click", () => { const s = ppSetsRaw(); s.push(["", ""]); ppFields({ ...ppCollectBase(), sets: s }, note); });
+  // Names read the wrong way round: swap the names, the numbers stay in their columns.
+  const swap = el("button", "btn small", "Swap names ↔"); swap.type = "button";
   swap.addEventListener("click", () => {
     const base = ppCollectBase();
-    ppFields({ ...base, first_serve: base.first_serve === "michal" ? "marek" : base.first_serve === "marek" ? "michal" : null, sets: ppSetsRaw().map(([m, k]) => [k, m]) });
+    ppFields({ ...base, player_a: base.player_b, player_b: base.player_a, sets: ppSetsRaw() }, note);
   });
   tools.append(add, swap);
   fields.append(tools);
@@ -988,7 +1151,12 @@ function ppFields(mt, note) {
 }
 function ppCollect() {
   const n = (v) => v.trim() === "" ? null : Number(v.trim());
-  return { ...ppCollectBase(), sets: ppSetsRaw().filter(([m, k]) => m.trim() !== "" || k.trim() !== "").map(([m, k]) => [n(m), n(k)]) };
+  const { serve, ...base } = ppCollectBase();
+  return {
+    ...base,
+    first_serve: serve === "a" ? base.player_a : serve === "b" ? base.player_b : null,
+    sets: ppSetsRaw().filter(([m, k]) => m.trim() !== "" || k.trim() !== "").map(([m, k]) => [n(m), n(k)]),
+  };
 }
 
 function showReadError(msg) { const e = $("read-error"); e.textContent = msg; e.hidden = !msg; }
@@ -1032,8 +1200,9 @@ $("photo-input").addEventListener("change", async (e) => {
     if (editing.sport === "nhl") nhlFromReading(res.reading);
     else {
       const r = res.reading;
-      const note = r.names_matched ? null : el("div", "alert", `Couldn't tell who is who from the names (${(r.names || []).filter(Boolean).join(", ") || "none"}). Left column was taken as Michal; use Swap if it's the other way round.`);
-      ppFields({ played_on: $("played_on").value, first_serve: r.first_serve, sets: r.sets.map(([m, k]) => [m ?? "", k ?? ""]) }, note);
+      const note = r.names_matched ? null : el("div", "alert", `Couldn't tell who played from the names on the board (${(r.names || []).filter(Boolean).join(", ") || "none"}). Pick the player for each column.`);
+      ppFields({ played_on: $("played_on").value, player_a: r.player_a, player_b: r.player_b, first_serve: r.first_serve, star: r.star_side,
+        sets: r.sets.map(([m, k]) => [m ?? "", k ?? ""]) }, note);
     }
   } catch (err) {
     status.textContent = "";
