@@ -211,7 +211,7 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
     # Cloudflare and browsers cache /static for hours. A version taken from the file's content
     # changes the URL whenever the file changes, so a new deploy is picked up at once.
     page = (STATIC / "index.html").read_text(encoding="utf-8")
-    for asset in ("app.js", "style.css"):
+    for asset in ("app.js", "style.css", "manifest.json"):
         version = hashlib.sha256((STATIC / asset).read_bytes()).hexdigest()[:10]
         page = page.replace(f'"/static/{asset}"', f'"/static/{asset}?v={version}"')
 

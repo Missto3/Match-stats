@@ -196,6 +196,7 @@ def test_page_links_versioned_assets(client):
     html = client.get("/").text
     assert re.search(r'src="/static/app\.js\?v=[0-9a-f]{10}"', html)
     assert re.search(r'href="/static/style\.css\?v=[0-9a-f]{10}"', html)
+    assert re.search(r'href="/static/manifest\.json\?v=[0-9a-f]{10}"', html)  # the home-screen name
     v = re.search(r"app\.js\?v=([0-9a-f]{10})", html).group(1)
     assert client.get(f"/static/app.js?v={v}").status_code == 200
 

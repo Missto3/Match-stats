@@ -150,7 +150,6 @@ Ak už máš Access aplikáciu na celú doménu (bez Path), zmaž ju, inak bude 
 
 ## 8. Hotovo, upratovanie
 
-- Napíš Claudovi (alebo inému AI), že aplikácia beží. Starý Artifact na claude.ai sa potom môže zmazať.
 - Port 8000 na routeri **neotváraj**. Prístup zvonka ide len cez tunel a Access.
 
 ---

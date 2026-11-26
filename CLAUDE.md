@@ -8,9 +8,9 @@ Personal project (not work). Read **AGENTS.md** first: it describes the app, dat
 - Local test run: `cd app && .venv/Scripts/python -m pytest tests`; server: `ENV_FILE=../.env DATA_DIR=data DEV_USER=michal .venv/Scripts/python -m uvicorn app.main:app --port 8000`. The Gemini key is in `NHL/.env` (git-ignored).
 - `app/data` on the laptop is a test database with dummy NHL games (added by "dummy"); it is not the real data.
 
-## Before the app runs at home (2026-11-17)
+## History
 
-The first version was a claude.ai Artifact: https://claude.ai/artifact/HuzV6545b6uipVpK4zsyeq (source `nhl-tracker.html`, collections `matches` and `pingpong`, backups `matches.csv` and `pingpong.csv`). Keep it until the home server works, then delete it. Until then, a new result is written there (ArtifactData) and to the CSV files. Artifact shapes: `matches/m000N` = `{n, date, end, michal:{team, goals, shots, hits, toa, passing, faceoffs, pim, pp, ppMin, shg}, marek:{…}}`; `pingpong/p000N` = one set `{n, date, m, k, firstServe}` (m = Michal's points), grouped into first-to-3 matches in order of `n`.
+The first version was a claude.ai Artifact (source `nhl-tracker.html`, backups `matches.csv` and `pingpong.csv`). The home server took over and the Artifact was deleted on 2026-11-27. Its data had been imported into the app; a JSON copy is in `C:\Users\michal.fekete\NHL-artifact-backup` (outside the repo). New results go only into the app.
 
 ## Rules
 
