@@ -18,8 +18,8 @@
   <header class="topbar">
     <div class="tb-left"><button class="hbtn" id="account" type="button" aria-label="Log in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></button><div class="brand"><span class="m">Match</span> <span class="k">stats</span></div></div>
     <nav class="tabs" role="tablist" aria-label="Sport">
-      <button class="tab" role="tab" id="tab-nhl" data-view="nhl" type="button">NHL</button>
-      <button class="tab" role="tab" id="tab-pingpong" data-view="pingpong" type="button">Ping-pong</button>
+      <button class="tab" role="tab" id="tab-nhl" data-view="nhl" type="button"><span class="ti" aria-hidden="true">🏒</span>NHL</button>
+      <button class="tab" role="tab" id="tab-pingpong" data-view="pingpong" type="button"><span class="ti" aria-hidden="true">🏓</span>Ping-pong</button>
     </nav>
     <div class="tb-right"><button class="hbtn add" id="add" type="button" aria-label="Add NHL game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lbl" id="add-lbl">Add NHL game</span></button></div>
   </header>
@@ -173,6 +173,22 @@
     <button type="button" class="icon-btn" id="picker-close" aria-label="Close">×</button>
   </header>
   <div class="picker-grid" id="picker-grid"></div>
+</dialog>
+
+<dialog id="match" aria-labelledby="match-title">
+  <header class="dlg-head">
+    <h2 id="match-title">Match</h2>
+    <button type="button" class="icon-btn" id="match-close" aria-label="Close">×</button>
+  </header>
+  <div class="dlg-body" id="match-body"></div>
+</dialog>
+
+<dialog id="choice" aria-labelledby="choice-title">
+  <header class="dlg-head">
+    <h2 id="choice-title">Choose</h2>
+    <button type="button" class="icon-btn" id="choice-close" aria-label="Close">×</button>
+  </header>
+  <div class="choice-list" id="choice-list"></div>
 </dialog>
 
 <div class="toast" id="toast" role="status" hidden></div>

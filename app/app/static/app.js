@@ -58,13 +58,14 @@ function head(table) {
 const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 const fmtNum = (v, kind) => kind === "pct" ? v.toFixed(1) + "%" : kind === "time" ? fmtTime(v) : (Number.isInteger(v) ? String(v) : v.toFixed(1));
 function totalsRow(tb, label, a, b, kind) { tb.append(row(label, fmtNum(a, kind), fmtNum(b, kind), a === b ? null : (a > b ? "a" : "b"))); }
-function sheet(headEl, tbody, item, sport) {
+function sheet(headEl, tbody, item, sport, extra) {
   const c = el("article", "sheet");
   c.id = `${sport}-card-${item.id}`;
   const t = el("table"); head(t); t.append(tbody);
   const scroll = el("div"); scroll.style.overflowX = "auto"; scroll.append(t);
   const foot = el("div", "sheet-foot");
   foot.append(el("span", "by", `added by ${shortUser(item.created_by)}`));
+  if (extra) foot.append(extra);
   if (sport === "pingpong" && item.first_serve) foot.append(el("span", "muted", "● served first"));
   if (item.photo) { const a = el("a", "", "Photo"); a.href = `/photos/${item.photo}`; a.target = "_blank"; a.rel = "noopener"; foot.append(a); }
   if (canEdit) {
@@ -187,7 +188,21 @@ function ppCard(mt) {
   const pa = mt.sets.reduce((s, x) => s + x[0], 0), pb = mt.sets.reduce((s, x) => s + x[1], 0);
   tb.append(row("Points", String(pa), String(pb), pa === pb ? null : (pa > pb ? "a" : "b")));
   const h = headBlock(`Sets ${a} : ${b}`, `Match #${mt.n} · ${mt.played_on}${w ? "" : ` · first to ${TARGET}, in progress`}`, w, ppBadges(mt));
-  return sheet(h, tb, mt, "pingpong");
+  return sheet(h, tb, mt, "pingpong", eloChange(mt));
+}
+// "Elo +14 · −14" for the pair on screen, from the ratings worked out over every match.
+function eloChange(mt) {
+  const d = VIEWS.pingpong.elo && VIEWS.pingpong.elo.delta.get(mt.id);
+  if (!d) return null;
+  const box = el("span", "elo-change");
+  box.title = "Change in Elo rating after this match";
+  box.append(el("span", "muted", "Elo "));
+  for (const [side, id] of [["m", mt.a], ["k", mt.b]]) {
+    const v = d[id];
+    box.append(el("span", "who " + side, `${NAME[side]} ${signedPlain(v)}`));
+    if (side === "m") box.append(el("span", "muted", " · "));
+  }
+  return box;
 }
 function ppTotals(matches) {
   const t = $("pp-totals"); t.replaceChildren(); head(t);
@@ -214,9 +229,96 @@ function ppBoard(matches) {
   const sm = sets.filter(([a, b]) => a > b).length;
   return { a: m, b: done.length - m, sub: `sets ${sm} : ${sets.length - sm}` };
 }
+// Elo rating over every finished match, oldest first. Everyone starts at 1000; a 3:0 counts a bit more than a 3:2.
+// K is larger for a player's first 10 matches so new players find their level quickly.
+const ELO_START = 1000;
+function ppElo(all) {
+  const rating = Object.fromEntries(PLAYER_IDS.map((id) => [id, ELO_START]));
+  const games = Object.fromEntries(PLAYER_IDS.map((id) => [id, 0]));
+  const delta = new Map(); // match id -> {[player id]: change}
+  for (const mt of all) {
+    const w = ppWinner(mt), A = mt.player_a, B = mt.player_b;
+    if (!w || !(A in rating) || !(B in rating)) continue;
+    const [sa, sb] = ppWins(mt);
+    const margin = { 0: 1.25, 1: 1.1, 2: 1 }[Math.min(sa, sb)];
+    const expA = 1 / (1 + 10 ** ((rating[B] - rating[A]) / 400));
+    const scoreA = w === "m" ? 1 : 0;
+    const k = (id) => (games[id] < 10 ? 40 : 24) * margin;
+    const dA = Math.round(k(A) * (scoreA - expA)), dB = Math.round(k(B) * ((1 - scoreA) - (1 - expA)));
+    rating[A] += dA; rating[B] += dB; games[A]++; games[B]++;
+    delta.set(mt.id, { [A]: dA, [B]: dB });
+  }
+  return { rating, delta };
+}
+const signedPlain = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n);
+// Table columns: [key, label, class, tooltip, value used for sorting]. Tap a header to sort; tap again to flip.
+const TABLE_COLS = [
+  ["pl", "Player", "pl", "", (r) => PLAYERS[r.id]],
+  ["elo", "Elo", "", "Rating: beating a stronger player gives more", (r, rt) => r.played ? rt[r.id] : -1],
+  ["played", "P", "", "Matches played", (r) => r.played],
+  ["won", "W", "", "Won", (r) => r.won],
+  ["lost", "L", "", "Lost", (r) => r.played - r.won],
+  ["pct", "Win %", "", "", (r) => r.played ? r.won / r.played : -1],
+  ["sets", "Sets", "", "Sets won : lost (sorted by the difference)", (r) => r.sw - r.sl],
+  ["form", "Form", "form-col", "Last 5, newest first (sorted by wins in them)", (r) => r.form.slice(-5).filter((f) => f.won).length],
+];
+const tableSort = { key: "pct", dir: -1 };
+try { Object.assign(tableSort, JSON.parse(localStorage.getItem("tableSort") || "{}")); } catch { /* storage off */ }
+function standingsTable(rows, rating) {
+  const col = TABLE_COLS.find((c) => c[0] === tableSort.key) || TABLE_COLS[5];
+  const val = col[4], pct = (r) => r.played ? r.won / r.played : -1;
+  const cmp = (x, y) => { const a = val(x, rating), b = val(y, rating); return typeof a === "string" ? a.localeCompare(b) : a - b; };
+  // Players without a finished match always go last; ties fall back to win %, then wins.
+  const sorted = [...rows].sort((x, y) => (y.played > 0) - (x.played > 0) || tableSort.dir * cmp(x, y) || pct(y) - pct(x) || y.won - x.won || x.id.localeCompare(y.id));
+  const t = el("table", "standings");
+  const hr = el("tr");
+  hr.append(el("th", "rank", "#"));
+  for (const [key, txt, cls, title] of TABLE_COLS) {
+    const th = el("th", cls + " sortable");
+    const on = key === tableSort.key;
+    th.setAttribute("aria-sort", on ? (tableSort.dir < 0 ? "descending" : "ascending") : "none");
+    const b = el("button", "sort-btn" + (on ? " on" : ""), txt); b.type = "button";
+    if (title) b.title = title;
+    b.append(el("span", "arrow", on ? (tableSort.dir < 0 ? "▼" : "▲") : ""));
+    b.addEventListener("click", () => {
+      // Names start A→Z; numbers start with the biggest.
+      if (on) tableSort.dir = -tableSort.dir; else { tableSort.key = key; tableSort.dir = key === "pl" ? 1 : -1; }
+      try { localStorage.setItem("tableSort", JSON.stringify(tableSort)); } catch { /* storage off */ }
+      standingsTable.redraw();
+    });
+    th.append(b); hr.append(th);
+  }
+  const thead = el("thead"); thead.append(hr); t.append(thead);
+  const tb = el("tbody");
+  sorted.forEach((r, i) => {
+    const tr = el("tr", i === 0 && r.played ? "top" : "");
+    // Every player in their own colour; the pair on screen is also marked with a dot.
+    const name = el("td", "pl");
+    const nm = el("span", "pl-name", PLAYERS[r.id]); nm.style.setProperty("--c", `var(--p-${r.id})`);
+    name.append(nm);
+    if (pair.includes(r.id)) { const dot = el("span", "on-screen", "●"); dot.style.color = `var(--p-${r.id})`; dot.title = "On the scoreboard"; name.append(dot); }
+    const form = el("td", "form-col");
+    const dots = el("span", "mini-dots");
+    for (const { won, mt } of r.form.slice(-5).reverse()) {
+      const opp = mt.player_a === r.id ? mt.player_b : mt.player_a;
+      const b = el("button", won ? "w" : "l", won ? "W" : "L"); b.type = "button";
+      b.title = `${won ? "Won" : "Lost"} vs ${PLAYERS[opp]}, ${mt.played_on}`;
+      b.addEventListener("click", () => openMatch("pingpong", mt));
+      dots.append(b);
+    }
+    form.append(dots);
+    const on = (k) => k === tableSort.key ? "sorted" : "";
+    tr.append(el("td", "rank muted", r.played ? String(i + 1) : "–"), name, el("td", "elo " + on("elo"), r.played ? String(rating[r.id]) : "–"), el("td", on("played"), String(r.played)), el("td", on("won"), String(r.won)),
+      el("td", on("lost"), String(r.played - r.won)), el("td", on("pct"), r.played ? `${Math.round(r.won / r.played * 100)}%` : "–"),
+      el("td", on("sets"), `${r.sw}:${r.sl}`), form);
+    tb.append(tr);
+  });
+  t.append(tb);
+  return t;
+}
 // Everyone against everyone: one row per player from all saved matches.
 function ppTable(all) {
-  const rows = PLAYER_IDS.map((id) => ({ id, played: 0, won: 0, sw: 0, sl: 0, pw: 0, pl: 0 }));
+  const rows = PLAYER_IDS.map((id) => ({ id, played: 0, won: 0, sw: 0, sl: 0, pw: 0, pl: 0, form: [] }));
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   for (const mt of all) {
     const A = by[mt.player_a], B = by[mt.player_b];
@@ -227,31 +329,56 @@ function ppTable(all) {
     }
     const w = ppWinner(mt); if (!w) continue;
     A.played++; B.played++; (w === "m" ? A : B).won++;
+    A.form.push({ won: w === "m", mt }); B.form.push({ won: w === "k", mt });
   }
-  const pct = (r) => r.played ? r.won / r.played : -1;
-  rows.sort((x, y) => pct(y) - pct(x) || y.won - x.won || (y.sw - y.sl) - (x.sw - x.sl) || x.id.localeCompare(y.id));
-  const t = el("table", "standings");
-  const hr = el("tr");
-  for (const [txt, cls] of [["#", ""], ["Player", "pl"], ["Matches", ""], ["Won", ""], ["Lost", ""], ["Win %", ""], ["Sets", ""], ["Points", ""]]) hr.append(el("th", cls, txt));
-  const thead = el("thead"); thead.append(hr); t.append(thead);
-  const tb = el("tbody");
-  rows.forEach((r, i) => {
-    const tr = el("tr");
-    // Every player in their own colour; the pair on screen is also marked with a dot.
-    const name = el("td", "pl");
-    const nm = el("span", "", PLAYERS[r.id]); nm.style.color = `var(--p-${r.id})`;
-    name.append(nm);
-    if (pair.includes(r.id)) { const dot = el("span", "on-screen", "●"); dot.style.color = `var(--p-${r.id})`; dot.title = "On the scoreboard"; name.append(dot); }
-    tr.append(el("td", "muted", r.played ? String(i + 1) : "–"), name, el("td", "", String(r.played)), el("td", "", String(r.won)),
-      el("td", "", String(r.played - r.won)), el("td", "", r.played ? `${Math.round(r.won / r.played * 100)}%` : "–"),
-      el("td", "", `${r.sw}:${r.sl}`), el("td", "", `${r.pw}:${r.pl}`));
-    tb.append(tr);
-  });
-  t.append(tb);
-  const wrap = el("div", "sheet"); wrap.style.overflowX = "auto"; wrap.append(t);
+  const { rating } = ppElo(all);
+  const wrap = el("div", "sheet table-scroll");
+  const draw = () => { wrap.replaceChildren(standingsTable(rows, rating)); };
+  standingsTable.redraw = draw;
+  draw();
   const sec = el("section"); sec.dataset.sec = "table";
-  sec.append(el("h2", "", "Table"), el("p", "tile-sub", "Everyone against everyone. Matches count when finished; sets and points count every set played."), wrap);
+  sec.append(el("h2", "sr-only", "Table"), el("p", "tile-sub", "Everyone against everyone. Tap a column to sort by it. Elo also weighs who you beat: everyone starts at 1000, and beating a stronger player earns more."), wrap,
+    subhead("Head to head"), el("p", "tile-sub", "Wins–losses of the player on the left against the one on top. Tap a pairing to put it on the scoreboard."), h2hMatrix(all));
   return sec;
+}
+function h2hMatrix(all) {
+  const ids = PLAYER_IDS.filter((id) => all.some((mt) => mt.player_a === id || mt.player_b === id));
+  const rec = (a, b) => {
+    let w = 0, l = 0;
+    for (const mt of all) {
+      const win = ppWinner(mt); if (!win) continue;
+      if (mt.player_a === a && mt.player_b === b) win === "m" ? w++ : l++;
+      else if (mt.player_a === b && mt.player_b === a) win === "k" ? w++ : l++;
+    }
+    return [w, l];
+  };
+  const t = el("table", "matrix h2h");
+  const htr = el("tr"); htr.append(el("th", ""));
+  for (const c of ids) { const th = el("th", "team", PLAYERS[c]); th.style.color = `var(--p-${c})`; htr.append(th); }
+  const th = el("thead"); th.append(htr); t.append(th);
+  const tb = el("tbody");
+  for (const r of ids) {
+    const tr = el("tr");
+    const rh = el("th", "", PLAYERS[r]); rh.style.color = `var(--p-${r})`; tr.append(rh);
+    for (const c of ids) {
+      const td = el("td");
+      if (r === c) { td.className = "self"; tr.append(td); continue; }
+      const [w, l] = rec(r, c);
+      if (!w && !l) { td.className = "none"; tr.append(td); continue; }
+      const b = el("button", "h2h-cell", `${w}–${l}`); b.type = "button";
+      b.title = `${PLAYERS[r]} vs ${PLAYERS[c]}: ${w}–${l}. Tap to show this pair.`;
+      if (w !== l) b.style.setProperty("--c", `var(--p-${w > l ? r : c})`);
+      td.className = w > l ? "lead" : l > w ? "trail" : "even";
+      b.addEventListener("click", () => { setPair(r, c); setSection("pingpong", "overview"); });
+      td.append(b); tr.append(td);
+    }
+    tb.append(tr);
+  }
+  t.append(tb);
+  const wrap = el("div", "sheet matrix-wrap");
+  const sc = el("div"); sc.style.overflowX = "auto"; sc.append(t);
+  wrap.append(sc);
+  return wrap;
 }
 
 
@@ -259,8 +386,10 @@ function ppTable(all) {
 // Names of the red ("m") and blue ("k") side for the view being drawn: Mišo and Marek in NHL,
 // the chosen pair in ping-pong. Labels with data-name="m|k" in the page follow them.
 const NAME = { m: "Mišo", k: "Marek" };
+const SIDE_ID = { m: "michal", k: "marek" }; // player id on each side, for photos
 function setNames(key) {
   [NAME.m, NAME.k] = key === "pingpong" ? pair.map((p) => PLAYERS[p]) : ["Mišo", "Marek"];
+  [SIDE_ID.m, SIDE_ID.k] = key === "pingpong" ? pair : ["michal", "marek"];
   document.querySelectorAll(`#view-${key} [data-name]`).forEach((e) => { e.textContent = NAME[e.dataset.name]; });
   if (key === active) {
     document.querySelectorAll(".board [data-name]").forEach((e) => { e.textContent = NAME[e.dataset.name]; });
@@ -297,9 +426,20 @@ function streaks(results) {
   return { cur, len, best };
 }
 const formRange = { nhl: 10, pingpong: 10 };
-function formDots(results) {
+// Form: one small face per game, the face of whoever won, ringed in their colour (initial when there is no photo).
+// Faces, not letters: Mišo, Marek and Maťo all start with M. Newest first; tap one to see that game.
+function formDots(results, items, sport) {
   const box = el("div", "dots");
-  for (const r of results) { const d = el("span", "dot " + r, NAME[r][0]); d.title = `${NAME[r]} won`; box.append(d); }
+  results.forEach((r, i) => {
+    const id = SIDE_ID[r];
+    const d = el(items ? "button" : "span", "dot face-dot " + r, PLAYERS[id][0]);
+    d.title = `${NAME[r]} won`; d.setAttribute("aria-label", `${NAME[r]} won`);
+    const img = el("img"); img.alt = ""; img.src = `/static/players/${id}.jpg`;
+    img.addEventListener("error", () => img.remove());
+    d.append(img);
+    if (items) { d.type = "button"; d.title += " · tap for the details"; d.addEventListener("click", () => openMatch(sport, items[i])); }
+    box.prepend(d);
+  });
   if (!results.length) box.append(el("span", "muted", "–"));
   return box;
 }
@@ -314,7 +454,7 @@ function streakTiles(results) {
     tile("Longest streak ever", `${s.best.m} : ${s.best.k}`, `${NAME.m} : ${NAME.k}`),
   ];
 }
-function formBlock(results, key) {
+function formBlock(results, key, items) {
   const sec = el("section"); sec.dataset.sec = "overview";
   const hd = el("div", "sec-head");
   const seg = el("div", "seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Form range");
@@ -322,6 +462,7 @@ function formBlock(results, key) {
   const draw = () => {
     const n = formRange[key];
     const last = n === "all" ? results : results.slice(-n);
+    const lastItems = n === "all" ? items : items.slice(-n);
     const m = last.filter((r) => r === "m").length, k = last.length - m;
     const rec = el("div", "form-record");
     rec.append(el("span", "who m", `${NAME.m} ${m}`), el("span", "muted", " – "), el("span", "who k", `${k} ${NAME.k}`));
@@ -333,7 +474,7 @@ function formBlock(results, key) {
     sm.style.flexGrow = m || (last.length ? 0 : 1); sk.style.flexGrow = k || (last.length ? 0 : 1);
     split.append(sm, sk);
     const label = n === "all" || last.length < n ? `All ${last.length}` : `Last ${n}`;
-    panel.replaceChildren(el("div", "tile-label", `${label} · oldest on the left, newest on the right`), formDots(last), rec, split);
+    panel.replaceChildren(el("div", "tile-label", `${label} · winner of each, newest first · tap for details`), formDots(last, lastItems, key), rec, split);
     seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(String(n) === b.dataset.n)));
   };
   for (const n of [5, 10, 30, "all"]) {
@@ -436,6 +577,159 @@ function insightsBlock(title, tiles, extra, tab) {
 }
 function subhead(text) { return el("h3", "subhead", text); }
 
+
+// ---------- storylines: a few plain sentences about the rivalry, generated from the results ----------
+// Each story is a list of parts: strings, or ["m"|"k", text] for text in that side's colour.
+function storyBlock(stories, tab, more) {
+  const sec = el("section"); sec.dataset.sec = tab;
+  if (!stories.length) { sec.hidden = true; return sec; }
+  const hd = el("div", "sec-head"); hd.append(el("h2", "", "Storylines"));
+  if (more && more.total > stories.length) {
+    const b = el("button", "btn small", `All ${more.total} →`); b.type = "button";
+    b.addEventListener("click", () => setSection(more.key, more.sec));
+    hd.append(b);
+  }
+  sec.append(hd);
+  const list = el("ul", "stories");
+  for (const parts of stories) {
+    const li = el("li", "story");
+    for (const p of parts) li.append(Array.isArray(p) ? el("b", "who " + p[0], p[1]) : document.createTextNode(p));
+    list.append(li);
+  }
+  sec.append(list);
+  return sec;
+}
+// Stories every rivalry has: the series, the streak, form against the long run, the last meeting.
+function commonStories(results, noun, dates = []) {
+  const out = [], n = results.length;
+  const many = (k) => k === 1 ? noun : noun === "match" ? "matches" : noun + "s";
+  if (!n) return out;
+  const s = streaks(results);
+  if (s.cur && s.len >= 2) {
+    const rec = s.len >= 3 && s.len === s.best[s.cur] && s.best[s.cur] > s.best[s.cur === "m" ? "k" : "m"];
+    out.push([[s.cur, NAME[s.cur]], ` has won the last ${s.len} ${many(s.len)}${rec ? ", the longest run in this rivalry" : ""}.`]);
+  }
+  let d = 0, maxLead = { m: 0, k: 0 }, lastLevel = -1;
+  results.forEach((r, i) => { d += r === "m" ? 1 : -1; if (d > maxLead.m) maxLead.m = d; if (-d > maxLead.k) maxLead.k = -d; if (d === 0) lastLevel = i; });
+  if (d === 0) out.push([`The series is level at ${n / 2} : ${n / 2}.`]);
+  else {
+    const w = d > 0 ? "m" : "k", by = Math.abs(d);
+    const gap = n - 1 - lastLevel;
+    const since = lastLevel >= 0 && gap >= 3 ? ` It was last level ${gap} ${many(gap)} ago.` : lastLevel < 0 && n >= 5 ? " It has never been level." : "";
+    out.push([[w, NAME[w]], ` leads the series by ${by}${by === maxLead[w] && by >= 3 ? ", the biggest lead yet" : ""}.${since}`]);
+  }
+  if (n >= 12) {
+    const last = results.slice(-10), p10 = last.filter((r) => r === "m").length * 10, pAll = Math.round(results.filter((r) => r === "m").length / n * 100);
+    if (Math.abs(p10 - pAll) >= 15) {
+      const w = p10 > pAll ? "m" : "k", pw = w === "m" ? p10 : 100 - p10, pa = w === "m" ? pAll : 100 - pAll;
+      out.push([[w, NAME[w]], ` is in form: ${pw}% of the last 10, ${pa}% over all ${n}.`]);
+    }
+  }
+  // The last result broke a losing run of 3 or more.
+  if (s.len === 1 && n >= 4) {
+    let run = 0;
+    for (let i = n - 2; i >= 0 && results[i] !== s.cur; i--) run++;
+    if (run >= 3) out.push([[s.cur, NAME[s.cur]], ` ended a run of ${run} straight losses.`]);
+  }
+  // This month, when there are at least 2 results in it.
+  if (dates.length === n) {
+    const month = dates[n - 1].slice(0, 7);
+    const inMonth = results.filter((_, i) => dates[i].startsWith(month));
+    if (inMonth.length >= 2) {
+      const m = inMonth.filter((r) => r === "m").length, k = inMonth.length - m;
+      const name = new Date(month + "-15T12:00").toLocaleString("en", { month: "long" });
+      out.push(m === k ? [`${name} is level so far at ${m}–${k}.`] : [`${name} so far: `, [m > k ? "m" : "k", NAME[m > k ? "m" : "k"]], ` leads ${Math.max(m, k)}–${Math.min(m, k)}.`]);
+    }
+  }
+  // Longest run ever, unless the current streak story already said it.
+  const bw = s.best.m === s.best.k ? null : s.best.m > s.best.k ? "m" : "k";
+  if (n >= 5 && bw && !(s.cur === bw && s.len === s.best[bw] && s.len >= 3)) out.push(["Longest run ever: ", [bw, NAME[bw]], `, ${s.best[bw]} ${many(s.best[bw])} in a row.`]);
+  return out;
+}
+function ppStories(matches) {
+  const done = matches.filter(ppWinner);
+  const out = commonStories(done.map(ppWinner), "match", done.map((mt) => mt.played_on));
+  const last = done[done.length - 1];
+  if (last) {
+    const w = ppWinner(last), [a, b] = ppWins(last), cb = ppComeback(last);
+    const how = cb && cb.reverseSweep ? " from 0:2 down" : cb ? " after trailing" : a + b === 5 ? " in five sets" : Math.min(a, b) === 0 ? " without dropping a set" : "";
+    out.push(["Last time ", [w, NAME[w]], ` won ${Math.max(a, b)}:${Math.min(a, b)}${how}.`]);
+  }
+  const deuce = matches.flatMap((mt) => mt.sets).filter(([m, k]) => Math.max(m, k) > 11);
+  if (deuce.length >= 3) {
+    const dm = deuce.filter(([m, k]) => m > k).length, w = dm * 2 === deuce.length ? null : dm * 2 > deuce.length ? "m" : "k";
+    if (w) out.push(["Under pressure: ", [w, NAME[w]], ` has won ${w === "m" ? dm : deuce.length - dm} of ${deuce.length} deuce sets.`]);
+  }
+  const fifth = done.filter((mt) => mt.sets.length === 5);
+  if (fifth.length >= 2) {
+    const fm = fifth.filter((mt) => ppWinner(mt) === "m").length, w = fm * 2 === fifth.length ? null : fm * 2 > fifth.length ? "m" : "k";
+    if (w) out.push([[w, NAME[w]], ` is ${w === "m" ? fm : fifth.length - fm}–${w === "m" ? fifth.length - fm : fm} in deciding fifth sets.`]);
+  }
+  const rev = done.map(ppComeback).filter((c) => c && c.reverseSweep);
+  for (const side of ["m", "k"]) {
+    const c = rev.filter((x) => x.winner === side).length;
+    if (c) out.push([[side, NAME[side]], ` has come back from 0:2 down ${c === 1 ? "once" : c === 2 ? "twice" : c + " times"}.`]);
+  }
+  const sweeps = { m: 0, k: 0 };
+  for (const mt of done) if (Math.min(...ppWins(mt)) === 0) sweeps[ppWinner(mt)]++;
+  if (sweeps.m + sweeps.k >= 2) out.push(["3:0 sweeps: ", ["m", `${NAME.m} ${sweeps.m}`], ", ", ["k", `${NAME.k} ${sweeps.k}`], "."]);
+  const sets = matches.flatMap((mt) => mt.sets);
+  const long = sets.reduce((b, x) => x[0] + x[1] > b[0] + b[1] ? x : b, [0, 0]);
+  if (long[0] + long[1] > 22) { const w = long[0] > long[1] ? "m" : "k"; out.push(["Longest set ever: ", `${Math.max(...long)}:${Math.min(...long)}, won by `, [w, NAME[w]], "."]); }
+  const elo = VIEWS.pingpong.elo && VIEWS.pingpong.elo.rating;
+  if (elo && done.length) {
+    const [a, b] = [elo[SIDE_ID.m], elo[SIDE_ID.k]];
+    if (a !== b) { const w = a > b ? "m" : "k"; out.push(["Elo rating: ", [w, `${NAME[w]} ${Math.max(a, b)}`], ", ", [w === "m" ? "k" : "m", `${NAME[w === "m" ? "k" : "m"]} ${Math.min(a, b)}`], "."]); }
+  }
+  return out;
+}
+function nhlStories(games) {
+  const results = games.map((g) => nhlWon(g) ? "m" : "k");
+  const out = commonStories(results, "game", games.map((g) => g.played_on));
+  const close = games.filter((g) => Math.abs(g.michal.goals - g.marek.goals) === 1);
+  if (close.length >= 3) {
+    const m = close.filter(nhlWon).length, k = close.length - m;
+    if (m !== k) { const w = m > k ? "m" : "k"; out.push([[w, NAME[w]], ` is ${Math.max(m, k)}–${Math.min(m, k)} in one-goal games.`]); }
+  }
+  const extra = games.filter((g) => g.end_type !== "regulation");
+  if (extra.length >= 2) {
+    const m = extra.filter(nhlWon).length, k = extra.length - m;
+    if (m !== k) { const w = m > k ? "m" : "k"; out.push(["After 60 minutes ", [w, NAME[w]], ` is better: ${Math.max(m, k)}–${Math.min(m, k)} in overtime and shootouts.`]); }
+  }
+  const last = games[games.length - 1];
+  if (last) {
+    const w = nhlWon(last) ? "m" : "k", hi = Math.max(last.michal.goals, last.marek.goals), lo = Math.min(last.michal.goals, last.marek.goals);
+    const end = last.end_type === "overtime" ? " in overtime" : last.end_type === "shootout" ? " in a shootout" : lo === 0 ? ", a shutout" : "";
+    const maxMargin = Math.max(...games.map((g) => Math.abs(g.michal.goals - g.marek.goals)));
+    const big = hi - lo >= 3 && hi - lo === maxMargin ? ", the biggest win yet" : "";
+    out.push(["Last game: ", [w, NAME[w]], ` won ${hi}:${lo} with ${last[w === "m" ? "michal" : "marek"].team}${end}${big}.`]);
+  }
+  const SIDES = [["m", "michal"], ["k", "marek"]];
+  // Best team per player: at least 4 games, winning 60% or more.
+  for (const [side, w] of SIDES) {
+    const best = teamStats(games, w).filter((t) => t.gp >= 4 && t.w / t.gp >= 0.6)[0];
+    if (best) out.push([[side, NAME[side]], ` wins ${Math.round(best.w / best.gp * 100)}% with ${best.team} (${best.w}–${best.gp - best.w}).`]);
+  }
+  for (const [side, w] of SIDES) {
+    const l = w === "michal" ? "marek" : "michal";
+    const c = games.filter((g) => (w === "michal") === nhlWon(g) && g[w].shots < g[l].shots).length;
+    if (c >= 3) out.push([[side, NAME[side]], ` has won ${c} games with fewer shots.`]);
+  }
+  const sh = { m: 0, k: 0 };
+  for (const g of games) { if (g.marek.goals === 0) sh.m++; if (g.michal.goals === 0) sh.k++; }
+  if (sh.m + sh.k >= 2) out.push(["Shutouts: ", ["m", `${NAME.m} ${sh.m}`], ", ", ["k", `${NAME.k} ${sh.k}`], "."]);
+  if (games.length) {
+    let top = null;
+    for (const g of games) for (const [side, w] of SIDES) if (!top || g[w].goals > top.goals) top = { side, goals: g[w].goals, team: g[w].team, on: g.played_on };
+    if (top.goals >= 5) out.push(["Most goals in one game: ", [top.side, NAME[top.side]], `, ${top.goals} with ${top.team}.`]);
+  }
+  if (games.length >= 5) {
+    const pct = (w) => { const gl = games.reduce((a, g) => a + g[w].goals, 0), sh2 = games.reduce((a, g) => a + g[w].shots, 0); return sh2 ? Math.round(gl / sh2 * 1000) / 10 : 0; };
+    const a = pct("michal"), b = pct("marek");
+    if (a !== b) out.push(["Shooting: ", ["m", `${NAME.m} ${a}%`], " of shots go in, ", ["k", `${NAME.k} ${b}%`], "."]);
+  }
+  return out;
+}
 // Ping-pong
 function ppTrail(mt) { // set score after each set, from the left (red) side
   const out = []; let a = 0, b = 0;
@@ -462,7 +756,7 @@ function ppBadges(mt) {
 function ppInsights(matches) {
   const done = matches.filter(ppWinner);
   const results = done.map(ppWinner);
-  const blocks = [formBlock(results, "pingpong")];
+  const blocks = [(() => { const st = ppStories(matches); return storyBlock(st.slice(0, 3), "overview", { key: "pingpong", sec: "drama", total: st.length }); })(), formBlock(results, "pingpong", done)];
   if (!done.length) return blocks;
   const cbs = done.map(ppComeback).filter(Boolean);
   const cb = { m: cbs.filter((c) => c.winner === "m").length, k: cbs.filter((c) => c.winner === "k").length };
@@ -476,11 +770,20 @@ function ppInsights(matches) {
   const deuce = sets.filter(([m, k]) => Math.max(m, k) > 11);
   const dm = deuce.filter(([m, k]) => m > k).length;
   const blow = sets.reduce((best, s) => Math.abs(s[0] - s[1]) > Math.abs(best[0] - best[1]) ? s : best, [0, 0]);
-  const tiles = [
-    tile("Comebacks", `${cb.m} : ${cb.k}`, rev.length ? `Reverse sweeps from 0:2: ${rev.filter((c) => c.winner === "m").length} : ${rev.filter((c) => c.winner === "k").length}` : "Matches won after trailing in sets.", cbs.length ? "hot" : ""),
-    tile("Deciding 5th set", `${f5.m} : ${f5.k}`, fifth.length ? `Nerves of steel: ${f5.m === f5.k ? "nobody yet" : (f5.m > f5.k ? NAME.m : NAME.k)}.` : "No five-setters yet."),
-    tile("Won set 1, won the match", `${Math.round(firstHolds / done.length * 100)}%`, `${firstHolds} of ${done.length} matches.`),
-    tile("Deuce sets (12:10 and up)", `${dm} : ${deuce.length - dm}`, deuce.length ? `${NAME.m} : ${NAME.k}` : "None yet."),
+  const longest = sets.reduce((best, s) => s[0] + s[1] > best[0] + best[1] ? s : best, [0, 0]);
+  // Lost set 1, still won the match.
+  const lostFirst = done.filter((mt) => (mt.sets[0][0] > mt.sets[0][1] ? "m" : "k") !== ppWinner(mt));
+  const lf = { m: lostFirst.filter((mt) => ppWinner(mt) === "m").length, k: lostFirst.filter((mt) => ppWinner(mt) === "k").length };
+  const ahead = (a, b) => a === b ? "All square." : `${a > b ? NAME.m : NAME.k} leads.`;
+  const edge = (a, b) => a === b ? "" : a > b ? "edge-m" : "edge-k";
+  const clutch = [
+    tile("Deciding 5th set", `${f5.m} : ${f5.k}`, fifth.length ? `${fifth.length} five-setter${fifth.length === 1 ? "" : "s"}. ${ahead(f5.m, f5.k)}` : "No five-setters yet.", edge(f5.m, f5.k)),
+    tile("Deuce sets won", `${dm} : ${deuce.length - dm}`, deuce.length ? `Sets that went past 11 (12:10 and up). ${ahead(dm, deuce.length - dm)}` : "No set has gone past 11 yet.", edge(dm, deuce.length - dm)),
+    tile("Comebacks", `${cb.m} : ${cb.k}`, rev.length ? `Won after trailing in sets; ${rev.length} from 0:2 down.` : "Matches won after trailing in sets.", (cbs.length ? "hot " : "") + edge(cb.m, cb.k)),
+    tile("Lost set 1, won anyway", `${lf.m} : ${lf.k}`, `Set 1 winners took the match ${Math.round(firstHolds / done.length * 100)}% of the time.`, edge(lf.m, lf.k)),
+  ];
+  const records = [
+    tile("Longest set", longest[0] + longest[1] ? `${Math.max(...longest)}:${Math.min(...longest)}` : "–", longest[0] === longest[1] ? "" : `${longest[0] > longest[1] ? NAME.m : NAME.k} won the marathon.`),
     tile("Biggest set win", `${Math.max(...blow)}:${Math.min(...blow)}`, blow[0] === blow[1] ? "" : `${blow[0] > blow[1] ? NAME.m : NAME.k} ran away with it.`),
   ];
   const kt = el("table"); head(kt);
@@ -488,7 +791,10 @@ function ppInsights(matches) {
   for (const [k, [a, b]] of Object.entries(kinds)) ktb.append(row(`Won ${k}`, String(a), String(b), a === b ? null : a > b ? "a" : "b"));
   kt.append(ktb);
   const kw = el("div", "sheet"); kw.append(kt);
-  blocks.push(insightsBlock("Drama", tiles, [subhead("How the matches were won"), kw], "drama"));
+  const recTiles = el("div", "tiles"); recTiles.append(...records);
+  const drama = insightsBlock("Clutch", clutch, [subhead("Records"), recTiles, subhead("How the matches were won"), kw], "drama");
+  drama.prepend(storyBlock(ppStories(matches), "drama"));
+  blocks.push(drama);
   blocks.push(insightsBlock("By month", [], [monthTable(done, ppWinner)], "stats"));
   return blocks;
 }
@@ -506,7 +812,7 @@ function nhlBadges(g) {
 }
 function nhlInsights(games) {
   const results = games.map((g) => nhlWon(g) ? "m" : "k");
-  const blocks = [formBlock(results, "nhl")];
+  const blocks = [(() => { const st = nhlStories(games); return storyBlock(st.slice(0, 3), "overview", { key: "nhl", sec: "stats", total: st.length }); })(), formBlock(results, "nhl", games)];
   if (games.length) blocks.push(ratingsBlock(games));
   if (!games.length) return blocks;
   // Do the stats predict the winner?
@@ -537,8 +843,19 @@ function nhlInsights(games) {
     tile("Won while outshot", `${om} : ${outshot.length - om}`, outshot.length ? "Fewer shots, still won. Mišo : Marek" : "Every winner also had more shots."),
     tile("Biggest win", (() => { const g = games.reduce((b, x) => Math.abs(x.michal.goals - x.marek.goals) > Math.abs(b.michal.goals - b.marek.goals) ? x : b); return `${Math.max(g.michal.goals, g.marek.goals)}:${Math.min(g.michal.goals, g.marek.goals)}`; })(), "Largest goal difference in one game."),
   ];
+  const rec = (gs) => { const m = gs.filter(nhlWon).length; return [m, gs.length - m]; };
+  const [c1, c2] = rec(games.filter((g) => Math.abs(g.michal.goals - g.marek.goals) === 1));
+  const [o1, o2] = rec(games.filter((g) => g.end_type !== "regulation"));
+  const [s1, s2] = rec(games.filter((g) => Math.min(g.michal.goals, g.marek.goals) === 0));
+  const side = (a, b) => a === b ? "" : a > b ? "edge-m" : "edge-k";
+  tiles.push(
+    tile("One-goal games", `${c1} : ${c2}`, c1 + c2 ? "Won by a single goal. Mišo : Marek" : "None yet.", side(c1, c2)),
+    tile("Overtime & shootouts", `${o1} : ${o2}`, o1 + o2 ? "Games past 60 minutes. Mišo : Marek" : "Every game ended in regulation.", side(o1, o2)),
+    tile("Shutouts", `${s1} : ${s2}`, s1 + s2 ? "Won without conceding. Mišo : Marek" : "Nobody has kept a clean sheet yet.", side(s1, s2)),
+  );
   if (paradox && paradox.p < 50) tiles.push(tile("Paradox", `${paradox.p}%`, `${paradox.label} wins only ${paradox.p}% of the time. Quality over quantity.`, "hot"));
   const explain = el("p", "tile-sub", "Does having more of something actually win you the game? Each row counts the games where one of you had more of that stat, and shows how often that player also won. 50% means it doesn't matter at all, 100% means it always decides the game.");
+  blocks.push(storyBlock(nhlStories(games), "stats"));
   blocks.push(insightsBlock("What wins games", tiles, [explain, sw], "stats"));
   blocks.push(nhlTeams(games));
   blocks.push(insightsBlock("By month", [], [monthTable(games, (g) => nhlWon(g) ? "m" : "k")], "stats"));
@@ -618,7 +935,7 @@ function teamDetail(games, w, r, side) {
   const opp = new Map();
   for (const g of gs) opp.set(g[o].team, (opp.get(g[o].team) || 0) + 1);
   const results = gs.slice(-10).map((g) => nhlWon(g) ? "m" : "k");
-  box.append(facts, el("div", "tile-label", `Last ${results.length} with ${r.team}`), formDots(results),
+  box.append(facts, el("div", "tile-label", `Last ${results.length} with ${r.team}, newest first`), formDots(results, gs.slice(-10), "nhl"),
     el("div", "tile-sub", `Opponents: ${[...opp.entries()].map(([t, c]) => `${t} ×${c}`).join(", ")}`));
   return box;
 }
@@ -657,7 +974,7 @@ function matchupGrid(games) {
 }
 function nhlTeams(games) {
   const sec = el("section"); sec.dataset.sec = "teams";
-  sec.append(el("h2", "", "Teams"));
+  sec.append(el("h2", "sr-only", "Teams"));
   const panels = el("div", "team-cols");
   panels.append(teamPanel(games, "michal", "m"), teamPanel(games, "marek", "k"));
   sec.append(panels);
@@ -787,9 +1104,7 @@ function recentBlock(key) {
     for (const t of (key === "nhl" ? nhlBadges(it) : ppBadges(it)).slice(0, 2)) badges.append(el("span", "badge", t));
     b.append(el("span", "muted", `#${it.n}`), el("span", "muted", date), el("span", "recent-score", score), el("span", "muted recent-detail", detail), badges, chip);
     b.addEventListener("click", () => {
-      setSection(key, "games");
-      const card = document.getElementById(`${key}-card-${it.id}`);
-      if (card) { card.scrollIntoView({ block: "start" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1500); }
+      openMatch(key, it); // details in a pop-up; the page stays where it was
     });
     list.append(b);
   }
@@ -917,7 +1232,7 @@ function drawView(key) {
   }
   state.hidden = true;
   const blocks = v.insights(v.items);
-  blocks.splice(1, 0, recentBlock(key));
+  blocks.splice(2, 0, recentBlock(key)); // storylines, form, then the latest results
   $(p + "-insights").replaceChildren(...blocks);
   v.totals(v.items);
   if (key === active) v.charts(v.items, v.range);
@@ -945,7 +1260,7 @@ async function load(key) {
   try {
     const items = await api("GET", `/api/${key}`);
     items.forEach((it, i) => { it.n = i + 1; });
-    if (key === "pingpong") { v.all = items; v.items = ppPair(items); } else v.items = items;
+    if (key === "pingpong") { v.all = items; v.items = ppPair(items); v.elo = ppElo(items); } else v.items = items;
     v.loaded = true;
   } catch (e) {
     $(v.prefix + "-state").textContent = `Could not load: ${e.message}`;
@@ -1024,7 +1339,98 @@ function openPicker(side) {
 $("picker-close").addEventListener("click", () => picker.close());
 picker.addEventListener("click", (e) => { if (e.target === picker) picker.close(); }); // tap outside closes
 window.addEventListener("hashchange", () => setActive(location.hash === "#pingpong" ? "pingpong" : "nhl"));
+// The section menu sticks to the top while scrolling; give it a hairline once it is stuck.
+window.addEventListener("scroll", () => { const n = $("subnav"); n.classList.toggle("stuck", n.getBoundingClientRect().top <= 0.5); }, { passive: true });
 for (const key of Object.keys(VIEWS)) $(VIEWS[key].prefix + "-more").addEventListener("click", () => { VIEWS[key].expanded = !VIEWS[key].expanded; renderList(key); });
+
+// ---------- match details: a pop-up with the full card of one game or match ----------
+const matchDlg = $("match");
+function openMatch(sport, item) {
+  let view = item, ids;
+  if (sport === "pingpong") {
+    // From the pair on screen the match is already turned to that pair; from the table, show it as it was saved.
+    if (!item.raw) view = { ...item, raw: item, n: VIEWS.pingpong.all.indexOf(item) + 1, a: item.player_a, b: item.player_b };
+    ids = [view.a, view.b];
+  } else ids = ["michal", "marek"];
+  const keep = { ...NAME }, keepIds = { ...SIDE_ID };
+  [NAME.m, NAME.k] = ids.map((id) => PLAYERS[id]);
+  [SIDE_ID.m, SIDE_ID.k] = ids;
+  let card;
+  try { card = sport === "nhl" ? nhlCard(view) : ppCard(view); } finally { Object.assign(NAME, keep); Object.assign(SIDE_ID, keepIds); }
+  card.removeAttribute("id");
+  // Edit opens the editor over this pop-up; delete stays on the full list, where the result is visible.
+  card.querySelectorAll(".sheet-foot button").forEach((b) => {
+    if (b.textContent === "Delete") b.remove();
+    else b.addEventListener("click", () => matchDlg.close());
+  });
+  matchDlg.style.setProperty("--michal", `var(--p-${ids[0]})`);
+  matchDlg.style.setProperty("--marek", `var(--p-${ids[1]})`);
+  const vs = el("div", "match-vs");
+  ids.forEach((id, i) => {
+    const p = el("div", "match-player " + (i ? "k" : "m"));
+    const av = el("span", "avatar", PLAYERS[id][0]);
+    const img = el("img"); img.alt = ""; img.src = `/static/players/${id}.jpg`; img.addEventListener("error", () => img.remove());
+    av.append(img);
+    p.append(av, el("span", "match-name", PLAYERS[id]));
+    vs.append(p);
+    if (!i) vs.append(el("span", "match-v", "vs"));
+  });
+  const date = new Date(view.played_on + "T12:00").toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  $("match-title").textContent = sport === "nhl" ? `Game #${view.n}` : `Match #${view.n}`;
+  $("match-body").replaceChildren(vs, el("p", "match-date muted", date), card);
+  matchDlg.showModal();
+}
+$("match-close").addEventListener("click", () => matchDlg.close());
+matchDlg.addEventListener("click", (e) => { if (e.target === matchDlg) matchDlg.close(); }); // tap outside closes
+
+// ---------- choices: every drop-down in the editor opens a pop-up with big buttons instead ----------
+// The <select> stays in the form (hidden) and keeps the value, so reading the form doesn't change.
+const choiceDlg = $("choice");
+const playerByName = (text) => PLAYER_IDS.find((p) => PLAYERS[p] === text);
+function choiceFace(text) {
+  const id = playerByName(text);
+  if (!id) return null;
+  const av = el("span", "choice-face", PLAYERS[id][0]); av.style.setProperty("--c", `var(--p-${id})`);
+  const img = el("img"); img.alt = ""; img.src = `/static/players/${id}.jpg`; img.addEventListener("error", () => img.remove());
+  av.append(img);
+  return av;
+}
+function enhanceSelect(sel) {
+  if (sel.dataset.pop) return;
+  sel.dataset.pop = "1"; sel.hidden = true;
+  const label = (sel.closest(".field") && sel.closest(".field").querySelector("span").textContent) || "Choose";
+  const btn = el("button", "choice-btn"); btn.type = "button";
+  btn.setAttribute("aria-haspopup", "dialog");
+  const render = () => {
+    const o = sel.selectedOptions[0], text = o ? o.textContent : "–";
+    btn.replaceChildren(...[choiceFace(text), el("span", "choice-label", text), el("span", "choice-caret", "▾")].filter(Boolean));
+    btn.setAttribute("aria-label", `${label}: ${text}`);
+  };
+  render();
+  sel.addEventListener("change", render);
+  btn.addEventListener("click", (e) => { e.preventDefault(); openChoice(label, sel); });
+  sel.after(btn);
+}
+function openChoice(title, sel) {
+  $("choice-title").textContent = title;
+  $("choice-list").replaceChildren(...[...sel.options].map((o) => {
+    const b = el("button", "choice" + (o.value === sel.value ? " on" : "")); b.type = "button";
+    const face = choiceFace(o.textContent);
+    b.append(...[face, el("span", "choice-label", o.textContent), o.value === sel.value ? el("span", "choice-check", "✓") : null].filter(Boolean));
+    b.addEventListener("click", () => {
+      choiceDlg.close();
+      if (sel.value === o.value) return;
+      sel.value = o.value;
+      sel.dispatchEvent(new Event("change"));
+    });
+    return b;
+  }));
+  choiceDlg.showModal();
+}
+$("choice-close").addEventListener("click", () => choiceDlg.close());
+choiceDlg.addEventListener("click", (e) => { if (e.target === choiceDlg) choiceDlg.close(); });
+new MutationObserver(() => $("fields").querySelectorAll("select:not([data-pop])").forEach(enhanceSelect))
+  .observe($("fields"), { childList: true, subtree: true });
 
 // ---------- editor ----------
 const dlg = $("editor"), fields = $("fields");
