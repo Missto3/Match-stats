@@ -5,7 +5,7 @@ Keep this list in sync with PLAYERS at the top of static/app.js.
 import unicodedata
 
 # id -> name shown in the app
-PLAYERS = {"michal": "Mišo", "marek": "Marek", "mato": "Maťo", "pali": "Pali"}
+PLAYERS = {"michal": "Mišo", "marek": "Marek", "mato": "Maťo", "pali": "Pali", "tono": "Tono"}
 
 # How a name may be written on the whiteboard, without accents and in lower case.
 # Checked in this order; the first prefix that matches wins.
@@ -14,6 +14,7 @@ ALIASES = (
     ("mato", ("mat",)),
     ("michal", ("mi",)),
     ("pali", ("pal", "pav")),
+    ("tono", ("ton", "ant")),
 )
 
 
@@ -22,7 +23,7 @@ def plain(name: str) -> str:
 
 
 def who(name: str | None) -> str | None:
-    """Matches a handwritten name to a player id ("Mišo" -> michal, "MAŤO" -> mato, "Palo" -> pali)."""
+    """Matches a handwritten name to a player id ("Mišo" -> michal, "MAŤO" -> mato, "Palo" -> pali, "Tóno" -> tono)."""
     if not name:
         return None
     n = plain(name)

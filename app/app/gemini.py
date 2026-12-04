@@ -82,7 +82,7 @@ PP_SCHEMA = {
 }
 PP_PROMPT = """This photo shows a handwritten table tennis score sheet, usually on a whiteboard.
 There are two columns, each headed by a player's name. Each row below is one set: the points of the left player and the right player.
-- left_name / right_name: the names written at the top of the columns, as written. The players are usually Mišo (Michal), Marek, Maťo and Pali.
+- left_name / right_name: the names written at the top of the columns, as written. The players are usually Mišo (Michal), Marek, Maťo, Pali and Tono (Tóno, Anton).
 - sets: one entry per row, top to bottom, with the left column's number and the right column's number.
 - star_side: a star or asterisk (*) next to one column marks the player who served first. Say which side it is on, or "none".
 If you cannot read a number with certainty, return null for it. Never estimate a number.

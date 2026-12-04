@@ -276,6 +276,7 @@ def test_name_matching():
     assert gemini.who("Marek") == "marek" and gemini.who("Peter") is None
     assert gemini.who("Maťo") == "mato" and gemini.who("MATO") == "mato" and gemini.who("Matej") == "mato"
     assert gemini.who("Pali") == "pali" and gemini.who("PALO") == "pali" and gemini.who("Pavol") == "pali"
+    assert gemini.who("Tono") == "tono" and gemini.who("TÓNO") == "tono" and gemini.who("Anton") == "tono" and gemini.who("Toni") == "tono"
 
 
 def test_app_js_knows_every_player():

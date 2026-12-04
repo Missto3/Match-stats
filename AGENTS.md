@@ -43,12 +43,12 @@ There is no tie; one side always has more goals.
 
 **Ping-pong match** (`pp_matches`): `played_on`, `player_a`, `player_b` (two different player ids), `first_serve` (`player_a` | `player_b` | null), `sets` as a JSON list of `[player_a_points, player_b_points]`.
 
-- Ping-pong players are listed in `app/players.py` (`michal`, `marek`, `mato` = Maťo, `pali`) and again in `PLAYERS` at the top of `app.js`; a test checks both agree. Adding a player: add them to both lists and an alias in `ALIASES`. NHL stays Michal vs Marek only.
+- Ping-pong players are listed in `app/players.py` (`michal`, `marek`, `mato` = Maťo, `pali`, `tono` = Tono) and again in `PLAYERS` at the top of `app.js`; a test checks both agree. Adding a player: add them to both lists and an alias in `ALIASES`. NHL stays Michal vs Marek only.
 - Everyone plays everyone. `player_a` is the left column on the whiteboard, `player_b` the right one. Matches saved before more players joined were moved to `michal` / `marek` on startup (`DB._add_pingpong_players`).
 - A set goes to 11 and must be won by 2 (11:9, 12:10, 13:11 …).
 - A match is first to 3 sets. A match with fewer than 3 wins for both is "in progress".
 - The serve swaps every set: set 1 is served by `first_serve`, set 2 by the other player, and so on.
-- On the whiteboard the columns are headed by names ("MAREK", "MIŠO" = Michal, "MAŤO", "PALI"). A `*` next to a column marks who served first in set 1. `players.who()` maps a written name to an id; an unknown name leaves the column empty and the form asks who played.
+- On the whiteboard the columns are headed by names ("MAREK", "MIŠO" = Michal, "MAŤO", "PALI", "TONO"). A `*` next to a column marks who served first in set 1. `players.who()` maps a written name to an id; an unknown name leaves the column empty and the form asks who played.
 
 **Audit** (`audit`): who (`Cf-Access-Authenticated-User-Email` header), when, what, and the full row before and after.
 

@@ -15,7 +15,7 @@ let canEdit = false;
 let editorUser = "", editorPlayer = null;
 
 // Ping-pong players; keep in sync with app/players.py. NHL is only ever Mišo vs Marek.
-const PLAYERS = { michal: "Mišo", marek: "Marek", mato: "Maťo", pali: "Pali" };
+const PLAYERS = { michal: "Mišo", marek: "Marek", mato: "Maťo", pali: "Pali", tono: "Tono" };
 const PLAYER_IDS = Object.keys(PLAYERS);
 // The ping-pong pair on screen: [red, blue].
 let pair = ["michal", "marek"];

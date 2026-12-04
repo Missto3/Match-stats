@@ -7,7 +7,7 @@
   --line: #d5dee6;
   /* Each player's own colour. --michal / --marek are the red (left) and blue (right) side and are
      pointed at the two players on screen by setNames() in app.js. */
-  --p-michal: #c8102e; --p-marek: #1f5fa8; --p-mato: #1b8a4a; --p-pali: #c26a00;
+  --p-michal: #c8102e; --p-marek: #1f5fa8; --p-mato: #1b8a4a; --p-pali: #c26a00; --p-tono: #7b3fb3;
   --michal: var(--p-michal);
   --marek: var(--p-marek);
   --board: #0f1a24;
@@ -21,7 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0d151c; --surface: #15212b; --fg: #e6edf3; --muted: #93a4b3; --line: #253542;
-    --p-michal: #ef4b60; --p-marek: #4a90ec; --p-mato: #3cc173; --p-pali: #f5a623; --board: #070c11; --board-fg: #f3f6f9;
+    --p-michal: #ef4b60; --p-marek: #4a90ec; --p-mato: #3cc173; --p-pali: #f5a623; --p-tono: #b98ae8; --board: #070c11; --board-fg: #f3f6f9;
     --warn-bg: #3a2e10; --warn-fg: #f5d58a; color-scheme: dark;
   }
 }
