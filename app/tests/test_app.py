@@ -338,3 +338,84 @@ def test_busy_model_falls_back_to_next():
 
     out = gemini.read_pingpong("k", "busy, ok", b"img", "image/jpeg", httpx.Client(transport=httpx.MockTransport(handler)))
     assert calls == ["busy", "ok"] and out["sets"] == [[11, 3]] and out["first_serve"] is None
+
+
+def _sheet_answer():
+    raw = {"is_score_sheet": True, "left_name": "Michal", "right_name": "Marek", "star_side": "none", "sets": [{"left": 11, "right": 3}]}
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(raw)}]}}]})
+
+
+def test_busy_model_is_asked_again_after_a_pause(monkeypatch):
+    waits, calls = [], []
+    monkeypatch.setattr(gemini, "_sleep", waits.append)
+    answers = {"a": [503, 503, 200], "b": [503, 404]}
+
+    def handler(request: httpx.Request):
+        model = request.url.path.split("/")[-1].split(":")[0]
+        calls.append(model)
+        status = answers[model].pop(0)
+        return _sheet_answer() if status == 200 else httpx.Response(status, json={})
+
+    out = gemini.read_pingpong("k", "a,b", b"img", "image/jpeg", httpx.Client(transport=httpx.MockTransport(handler)))
+    # Round 1: both busy. Round 2: a busy again, b missing (dropped). Round 3: a answers.
+    assert calls == ["a", "b", "a", "b", "a"] and waits == [0, 2, 5]
+    assert out["sets"] == [[11, 3]]
+
+
+def test_always_busy_gives_up_with_busy_message(monkeypatch):
+    monkeypatch.setattr(gemini, "_sleep", lambda s: None)
+    calls = []
+
+    def handler(request: httpx.Request):
+        calls.append(1)
+        return httpx.Response(503, json={})
+
+    try:
+        gemini.read_nhl("k", "a,b", b"img", "image/jpeg", httpx.Client(transport=httpx.MockTransport(handler)))
+    except gemini.ReadError as e:
+        assert "busy" in str(e)
+    else:
+        raise AssertionError("expected ReadError")
+    assert len(calls) == 6  # 2 models x 3 rounds
+
+
+def test_reading_stops_before_the_deadline(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(gemini, "_now", lambda: clock[0])
+    monkeypatch.setattr(gemini, "_sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    timeouts = []
+
+    def handler(request: httpx.Request):
+        timeouts.append(request.extensions["timeout"]["read"])
+        clock[0] += 30  # every answer is slow and busy
+        return httpx.Response(503, json={})
+
+    try:
+        gemini.read_nhl("k", "a,b,c", b"img", "image/jpeg", httpx.Client(transport=httpx.MockTransport(handler)))
+    except gemini.ReadError:
+        pass
+    # 0 s: a (45 s allowed), 30 s: b (45 s), 60 s: c gets only the 15 s left; then no time for another round.
+    assert timeouts == [45, 45, 15]
+
+
+def test_read_again_uses_the_saved_photo(settings, monkeypatch):
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(gemini, "_sleep", lambda s: None)
+    state = {"status": 503, "bodies": []}
+
+    def handler(request: httpx.Request):
+        state["bodies"].append(json.loads(request.content)["contents"][0]["parts"][0]["inline_data"])
+        return _sheet_answer() if state["status"] == 200 else httpx.Response(state["status"], json={})
+
+    settings.api_key = "k"
+    settings.model = "m"
+    with TestClient(create_app(settings, httpx.Client(transport=httpx.MockTransport(handler)))) as c:
+        first = c.post("/edit/api/pingpong/read", files={"photo": ("a.png", b"\x89PNGfake", "image/png")}).json()
+        assert first["reading"] is None and "busy" in first["error"]
+        state["status"] = 200
+        again = c.post(f"/edit/api/pingpong/read/{first['photo']}").json()
+        assert again["photo"] == first["photo"] and again["error"] is None and again["reading"]["sets"] == [[11, 3]]
+        assert state["bodies"][-1] == state["bodies"][0] and state["bodies"][0]["mime_type"] == "image/png"
+        assert c.post("/edit/api/pingpong/read/" + "0" * 32 + ".jpg").status_code == 404
+        assert c.post("/edit/api/pingpong/read/..%2Fstats.db").status_code == 404

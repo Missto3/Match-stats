@@ -192,6 +192,20 @@ def create_app(settings: Settings | None = None, http_client=None) -> FastAPI:
         if len(data) > photos.MAX_BYTES:
             raise HTTPException(413, "The photo is larger than 15 MB.")
         name = photos.save(s.photo_dir, data, mime)
+        return await read_saved(sport, name, data, mime)
+
+    # "Try again" after a failed reading: reads the photo already saved, so nothing is uploaded twice.
+    @app.post("/edit/api/{sport}/read/{name}")
+    async def read_again(sport: str, name: str, request: Request):
+        editor(request)
+        sport_or_404(sport)
+        path = s.photo_dir / name
+        if not photos.valid_name(name) or not path.is_file():
+            raise HTTPException(404, "This photo is gone. Take or choose it again.")
+        mime = photos.mime_of(name)
+        return await read_saved(sport, name, path.read_bytes(), mime)
+
+    async def read_saved(sport: str, name: str, data: bytes, mime: str) -> dict:
         if not s.api_key:
             return {"photo": name, "reading": None, "error": "Photo reading is off: GEMINI_API_KEY is not set. Fill in the form by hand."}
         reader = gemini.read_nhl if sport == "nhl" else gemini.read_pingpong

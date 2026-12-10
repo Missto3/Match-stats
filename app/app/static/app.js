@@ -1574,7 +1574,15 @@ function ppCollect() {
   };
 }
 
-function showReadError(msg) { const e = $("read-error"); e.textContent = msg; e.hidden = !msg; }
+// `retry`, when given, adds a "Try again" button (Gemini is often busy for a few seconds only).
+function showReadError(msg, retry) {
+  const e = $("read-error"); e.textContent = msg; e.hidden = !msg;
+  if (msg && retry) {
+    const b = el("button", "btn retry", "Try again"); b.type = "button";
+    b.addEventListener("click", retry);
+    e.append(b);
+  }
+}
 function showFormErrors(list) {
   const box = $("form-errors");
   if (!list || !list.length) { box.hidden = true; return; }
@@ -1632,17 +1640,32 @@ $("editor-cancel").addEventListener("click", () => dlg.close());
 fields.addEventListener("input", (e) => { if (e.target.tagName === "INPUT") e.target.classList.toggle("check", e.target.value.trim() === ""); });
 
 // "Take photo" opens the camera on phones, "Choose photo" the gallery; both read the photo the same way.
-async function readPhoto(e) {
+function readPhoto(e) {
   const file = e.target.files[0];
   if (!file) return;
+  const upload = () => { const fd = new FormData(); fd.append("photo", file); return api("POST", `${EDIT}/${editing.sport}/read`, fd); };
+  runReading(upload);
+}
+
+// Sends the photo for reading and fills the form. When Gemini fails but the photo was saved,
+// "Try again" reads the saved photo; when the upload itself failed, it sends the photo again.
+async function runReading(send) {
   const status = $("photo-status");
+  const sport = editing.sport;
   status.textContent = "Reading the photo…";
   showReadError("");
-  const fd = new FormData(); fd.append("photo", file);
+  // The server waits and asks Gemini again when it is busy; say so if it takes a while.
+  const slow = setTimeout(() => { status.textContent = "Still reading. Gemini is busy, trying again…"; }, 8000);
   try {
-    const res = await api("POST", `${EDIT}/${editing.sport}/read`, fd);
+    const res = await send();
+    if (editing.sport !== sport) return; // the editor was closed and opened for the other sport
     editing.photo = res.photo;
-    if (res.error) { status.textContent = "Photo attached"; showReadError(res.error); return; }
+    if (res.error) {
+      status.textContent = "Photo attached";
+      const name = res.photo;
+      showReadError(res.error, () => runReading(() => api("POST", `${EDIT}/${sport}/read/${name}`)));
+      return;
+    }
     status.textContent = "Photo read. Check the numbers.";
     if (editing.sport === "nhl") nhlFromReading(res.reading);
     else {
@@ -1653,7 +1676,9 @@ async function readPhoto(e) {
     }
   } catch (err) {
     status.textContent = "";
-    showReadError(err.message);
+    showReadError(err.message, () => runReading(send));
+  } finally {
+    clearTimeout(slow);
   }
 }
 $("photo-input").addEventListener("change", readPhoto);

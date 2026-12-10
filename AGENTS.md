@@ -57,7 +57,7 @@ Both players are always in the same order everywhere: Michal first (red), Marek 
 ## API
 
 Public (no login): `GET /`, `GET /api/{nhl|pingpong}`, `GET /photos/{name}`, `GET /api/me`.
-Behind Cloudflare Access (path `/edit`): `POST /edit/api/{sport}`, `PUT /edit/api/{sport}/{id}`, `DELETE /edit/api/{sport}/{id}`, `POST /edit/api/{sport}/read` (multipart `photo`, returns `{photo, reading, error}`), `GET /edit/api/history`, `GET /edit/api/me` (who is signed in), `GET /edit/login?to=nhl|pingpong` (goes back to the page after the Access login).
+Behind Cloudflare Access (path `/edit`): `POST /edit/api/{sport}`, `PUT /edit/api/{sport}/{id}`, `DELETE /edit/api/{sport}/{id}`, `POST /edit/api/{sport}/read` (multipart `photo`, returns `{photo, reading, error}`), `POST /edit/api/{sport}/read/{photo}` (reads an already saved photo again; the UI's "Try again"), `GET /edit/api/history`, `GET /edit/api/me` (who is signed in), `GET /edit/login?to=nhl|pingpong` (goes back to the page after the Access login).
 Every `/edit` route returns 401 when there is no `Cf-Access-Authenticated-User-Email` header (or `DEV_USER`). The UI calls `/edit/api/me` on load: on 200 it shows Add/Edit/Delete and history, otherwise the + button is grey and the person icon (top left) logs in. Logged in, the person icon logs out through Cloudflare Access (`/cdn-cgi/access/logout`).
 Validation errors return 422 with `{"detail": {"errors": [plain-English messages]}}`.
 
@@ -85,6 +85,7 @@ Validation errors return 422 with `{"detail": {"errors": [plain-English messages
 ## Gemini
 
 - Default models (comma list, tried in order on 429/404/5xx/timeout): `gemini-3.1-flash-lite,gemini-flash-lite-latest,gemini-flash-latest`. Set `GEMINI_MODEL` in `.env` to change.
+- Gemini often answers 503 "overloaded" for a few seconds. A model that answered 5xx is asked again after 2 s and 5 s (`RETRY_WAITS`); models that answered 429/404/timeout are dropped. One reading stays under 75 s (`DEADLINE`), below Cloudflare's 100 s limit. Every failed call is logged (`docker compose logs`) with the model, HTTP status and Gemini's message.
 - Free tier, no billing. Limits are small but enough for a few photos a day.
 - On 2026-11-17 `gemini-2.5-flash` was gone for new keys and the larger Flash models timed out; `gemini-3.1-flash-lite` read both sample photos with no errors.
 - To change what is read from a photo: edit the prompt and schema in `gemini.py`, the rules in `validate.py`, the field lists in `app.js` (`STATS`), and add a test.

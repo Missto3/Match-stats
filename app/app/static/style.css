@@ -147,6 +147,7 @@ dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 2
 #fields > .set-row + .set-row { margin-top: -6px; }
 .alert { background: var(--warn-bg); color: var(--warn-fg); border-radius: 8px; padding: 10px 12px; font-size: .88rem; }
 .alert ul { margin: 0; padding-left: 18px; }
+.alert .retry { display: block; margin-top: 8px; }
 .frow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .field { display: grid; gap: 4px; font-size: .85rem; min-width: 0; }
 .field > span { color: var(--muted); }

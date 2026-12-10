@@ -14,6 +14,12 @@ def save(folder: Path, data: bytes, mime: str) -> str:
     return name
 
 
+def mime_of(name: str) -> str:
+    """The media type of a saved photo, from its extension (names come from save())."""
+    ext = "." + name.partition(".")[2]
+    return next(m for m, e in ALLOWED.items() if e == ext)
+
+
 def valid_name(name: str) -> bool:
     stem, dot, ext = name.partition(".")
     return len(stem) == 32 and all(c in "0123456789abcdef" for c in stem) and "." + ext in ALLOWED.values()
